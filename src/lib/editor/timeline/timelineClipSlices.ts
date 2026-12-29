@@ -241,5 +241,6 @@ export async function sliceTimelineClip(
 	retimeClip(result, startTime, endTime, false);
 	if (result instanceof CustomClip && result.category)
 		retimeStyleKeys(result.category.styles, result, 0);
+	if (result instanceof CustomTextClip) retimeStyleKeys(result.inheritedStyles, result, 0);
 	return result;
 }

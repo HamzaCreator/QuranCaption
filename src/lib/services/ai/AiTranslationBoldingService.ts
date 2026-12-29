@@ -291,7 +291,7 @@ function normalizeBoldWordIndexes(
 
 	const uniqueIndexes = new Set<number>();
 	for (const rawIndex of value) {
-		const index = Number(rawIndex);
+		const index = typeof rawIndex === 'number' ? rawIndex : NaN;
 		if (!Number.isInteger(index)) {
 			return {
 				indexes: [],
@@ -345,7 +345,8 @@ export function validateAiBoldBatchResult(
 			continue;
 		}
 
-		const segmentIndex = Number((segmentValue as Record<string, unknown>).segmentIndex);
+		const segmentIndexValue = (segmentValue as Record<string, unknown>).segmentIndex;
+		const segmentIndex = typeof segmentIndexValue === 'number' ? segmentIndexValue : NaN;
 		if (!Number.isInteger(segmentIndex)) {
 			errors.push(get(LL).translations.aiResponseErrors.invalidIndex({ field: 'segmentIndex' }));
 			continue;

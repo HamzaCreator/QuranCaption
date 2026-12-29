@@ -18,7 +18,7 @@ export default {
 	huggingFaceConfigureBadge: 'Se connecter',
 	huggingFaceInvalidToken: 'Ce token est invalide ou a été révoqué.',
 	huggingFaceInvalidTokenFallback:
-		'Votre token Hugging Face est invalide ou r?voqu?. R?g?n?rez-le et mettez-le ? jour dans les param?tres. La segmentation continuera sans ce token.',
+		'Votre token Hugging Face est invalide ou révoqué. Régénérez-le et mettez-le à jour dans les paramètres. La segmentation continuera sans ce token.',
 	huggingFaceConnect: 'Ajouter un token',
 	huggingFaceDisconnect: 'Déconnecter',
 	huggingFaceCreateToken: 'Créer un token gratuit',
@@ -42,6 +42,7 @@ export default {
 	idle: 'Inactif',
 	creatingQuranVideo: "Création d'une vidéo coranique",
 	workingOnProject: 'Travail sur {name} ({reciter})',
+	workingOnProjectWithoutReciter: 'Travail sur {name}',
 	captioningStatus: 'Sous-titrage',
 	unableToStartSignIn: 'Impossible de démarrer la connexion Quran.com.',
 	authDataIncomplete: "Les données d'authentification sont incomplètes.",

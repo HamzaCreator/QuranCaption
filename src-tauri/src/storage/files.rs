@@ -188,15 +188,19 @@ pub fn move_file(source: String, destination: String) -> Result<(), String> {
     let source_path = path::normalize_existing_path(&source);
     let dest_path = path::normalize_output_path(&destination);
 
-    if dest_path.exists() {
-        std::fs::remove_file(&dest_path).map_err(|e| e.to_string())?;
-    }
-
     match std::fs::rename(&source_path, &dest_path) {
         Ok(()) => Ok(()),
         Err(e) => {
             if e.raw_os_error() == Some(17) || e.raw_os_error() == Some(18) {
-                std::fs::copy(&source_path, &dest_path).map_err(|e| e.to_string())?;
+                // Copier à côté de la destination pour ne jamais perdre l'ancien fichier.
+                let mut temp_os = dest_path.as_os_str().to_os_string();
+                temp_os.push(".part");
+                let temp_path = std::path::PathBuf::from(temp_os);
+                std::fs::copy(&source_path, &temp_path).map_err(|e| e.to_string())?;
+                if let Err(error) = std::fs::rename(&temp_path, &dest_path) {
+                    let _ = std::fs::remove_file(&temp_path);
+                    return Err(error.to_string());
+                }
                 std::fs::remove_file(&source_path).map_err(|e| e.to_string())?;
                 Ok(())
             } else {

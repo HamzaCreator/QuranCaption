@@ -109,7 +109,7 @@
 			unset || reciter.arabic ? '' : name,
 			speech ? ProjectDetail.SPEAKER_MAX_LENGTH : ProjectDetail.RECITER_MAX_LENGTH
 		);
-		if (current()) selectName(value.trim());
+		if (current() && value !== undefined) selectName(value.trim());
 	}
 </script>
 

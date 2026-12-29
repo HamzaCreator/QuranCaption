@@ -484,15 +484,16 @@ pub async fn create_quran_alignment_batch(
     pad_right_ms: Option<u32>,
     include_word_timestamps: Option<bool>,
 ) -> Result<serde_json::Value, String> {
+    let selected_riwayah = validate_riwayah(riwayah)?;
     let body = serde_json::json!({
         "model_name": validate_model(model_name)?,
         "device": validate_device(device)?,
-        "riwayah": validate_riwayah(riwayah.clone())?,
+        "riwayah": selected_riwayah,
         "pad_left_ms": pad_left_ms.unwrap_or(100).min(1000),
         "pad_right_ms": pad_right_ms.unwrap_or(200).min(1000),
         "include_word_timestamps": include_word_timestamps.unwrap_or(true),
-        "include_review_checks": riwayah.as_deref().unwrap_or("hafs") == "hafs",
-        "include_basmala_voice": matches!(riwayah.as_deref(), None | Some("hafs" | "shuba")),
+        "include_review_checks": selected_riwayah == "hafs",
+        "include_basmala_voice": matches!(selected_riwayah.as_str(), "hafs" | "shuba"),
         "include_merge_groups": true,
     });
     let http = client(Duration::from_secs(60))?;

@@ -493,7 +493,10 @@ class AndroidMediaPlugin(activity: Activity) : Plugin(activity) {
             }
 
             val state = session.state
-            val isTerminal = state == SessionState.COMPLETED || state == SessionState.FAILED
+            val isTerminal =
+                state == SessionState.COMPLETED ||
+                    state == SessionState.FAILED ||
+                    state == SessionState.CANCELLED
             val returnCode = session.returnCode?.value
             val fullOutput = session.output.orEmpty()
             val outputOffset = (active?.second ?: 0)

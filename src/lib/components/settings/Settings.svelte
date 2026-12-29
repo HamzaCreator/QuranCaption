@@ -178,6 +178,9 @@
 			event.defaultPrevented ||
 			migration ||
 			document.querySelector('[data-update-modal]') ||
+			document.querySelector('dialog[open]') ||
+			Array.from(document.querySelectorAll('.modal-wrapper')).at(-1) !==
+				panel?.closest('.modal-wrapper') ||
 			(event.target instanceof Element && event.target.closest('[data-shortcut-capture]'))
 		)
 			return;

@@ -703,6 +703,10 @@ function getAiSegment(
 	}
 	// Un nombre suivi de deux-points peut faire partie du texte source (heure, référence).
 	if (source.includes(raw)) return { text: raw };
+	// Ne retirer les préfixes d'unités que si la réponse commence par un index valide.
+	const prefixStart = indexed[0] ? Number(indexed[0][1]) : NaN;
+	if (!Number.isInteger(prefixStart) || prefixStart < 0 || prefixStart >= units.length)
+		return { text: raw };
 	return { text: raw.replace(/(^|\s)\d+:/g, '$1') };
 }
 

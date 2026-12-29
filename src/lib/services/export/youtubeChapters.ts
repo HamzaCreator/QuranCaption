@@ -65,6 +65,10 @@ async function getQuranDivisionMap(choice: QuranDivisionChoice): Promise<Map<str
 			return map;
 		});
 	quranDivisionMapPromises[choice] = promise;
+	// Une panne passagère ne doit pas empoisonner le cache pour toute la session.
+	void promise.catch(() => {
+		if (quranDivisionMapPromises[choice] === promise) delete quranDivisionMapPromises[choice];
+	});
 	return promise;
 }
 

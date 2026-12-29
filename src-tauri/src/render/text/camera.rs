@@ -770,11 +770,16 @@ impl Camera {
         // Seuls les glyphes déterminent le pivot et le zoom. Les décors, les halos
         // et les ombres peuvent changer à chaque image sans déplacer le texte.
         let pinned = s.madd().is_some_and(|a| a.madd_fixed != Some(false));
+        let guide_alpha = ["word-phonetics-opacity", "word-translation-opacity"]
+            .map(|key| s.num(key, 100.).clamp(0., 100.));
         for line in &layout.lines {
             for word in &line.words {
                 let bounds = &mut boxes[self.group(word.index)];
                 for tile in &word.tiles {
-                    if tile.width <= 0. {
+                    if tile.width <= 0.
+                        || tile.guide.is_some_and(|i| guide_alpha[i] <= 0.)
+                        || (!pinned && tile.reveal <= 0.)
+                    {
                         continue;
                     }
                     // En mode fixe, cadrer le mot achevé, même avant sa révélation.

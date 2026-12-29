@@ -34,14 +34,16 @@ fn percent_decode(input: &str) -> String {
 /// Normalise un chemin brut provenant de l'UI ou d'un URI `file://`.
 pub fn normalize_input_path(raw: &str) -> PathBuf {
     let trimmed = raw.trim();
-    let mut path = trimmed;
+    let (mut path, uri) = match trimmed.strip_prefix("file://") {
+        Some(rest) => (rest, true),
+        None => (trimmed, false),
+    };
 
-    if let Some(rest) = trimmed.strip_prefix("file://") {
-        path = rest;
-    }
-
-    if let Some(rest) = path.strip_prefix("localhost/") {
-        path = rest;
+    // Ne retirer que l'hôte, en gardant le slash qui marque un chemin absolu.
+    if let Some(rest) = path.strip_prefix("localhost") {
+        if rest.starts_with('/') {
+            path = rest;
+        }
     }
 
     #[cfg(target_os = "windows")]
@@ -52,7 +54,8 @@ pub fn normalize_input_path(raw: &str) -> PathBuf {
         }
     }
 
-    PathBuf::from(percent_decode(path))
+    // Décoder uniquement les URI : un chemin local peut contenir un % littéral.
+    PathBuf::from(if uri { percent_decode(path) } else { path.to_string() })
 }
 
 /// Normalise un chemin d'entrée et tente de le canonicaliser si possible.

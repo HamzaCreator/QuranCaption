@@ -98,7 +98,7 @@ fn http() -> &'static reqwest::Client {
         reqwest::Client::builder()
             .https_only(true)
             .user_agent(concat!("QuranCaption/", env!("CARGO_PKG_VERSION")))
-            .timeout(Duration::from_secs(90))
+            .read_timeout(Duration::from_secs(90))
             .connect_timeout(Duration::from_secs(12))
             .build()
             .unwrap()

@@ -4,7 +4,7 @@ export default {
 	leaveReview: 'ترك تقييم',
 	featureRequestBugReport: 'طلب ميزة / الإبلاغ عن خطأ',
 	ratingHelps: 'تقييمك يساعدنا على إعطاء الأولوية للجودة.',
-	shareIdeas: 'شارك الأفكار أو القضايا حتى نتمكن من تحسين شرح القرآن.',
+	shareIdeas: 'شارك الأفكار أو القضايا حتى نتمكن من تحسين Quran Caption.',
 	closeSupportModal: 'إغلاق نموذج الدعم',
 	review: 'مراجعة',
 	featureBug: 'ميزة / خطأ',

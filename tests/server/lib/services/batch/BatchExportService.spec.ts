@@ -18,6 +18,7 @@ import { SubtitleClip, AssetClip } from '$lib/classes/timeline/clips/Clip.svelte
 import { AssetType, TrackType } from '$lib/classes/enums';
 import { Project } from '$lib/classes/project/Project';
 import { ProjectContent } from '$lib/classes/project/ProjectContent.svelte';
+import { ExportState } from '$lib/classes/project/ProjectEditorState.svelte';
 import {
 	BatchExportService,
 	inspectBatchExportEligibility,
@@ -161,7 +162,7 @@ describe('BatchExportService', () => {
 				timeline: new Timeline([first, audioTrack, subtitleTrack])
 			},
 			projectEditorState: {
-				export: { fps: 30, videoStartTime: 0, videoEndTime: 0 }
+				export: new ExportState()
 			}
 		} as unknown as Project;
 		vi.spyOn(ProjectService, 'load').mockResolvedValue(project);

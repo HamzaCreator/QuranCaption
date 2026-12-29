@@ -371,7 +371,10 @@ export default class Settings extends SerializableBase {
 		const fileContent = await readTextFile(filePath);
 		let settingsData: Record<string, unknown>;
 		try {
-			settingsData = JSON.parse(fileContent);
+			const parsed = JSON.parse(fileContent);
+			if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+				throw new Error('Settings root must be an object');
+			settingsData = parsed;
 		} catch (error) {
 			AnalyticsService.diagnose('settings', 'decode', error);
 			const backupPath = `${filePath}.corrupt-${Date.now()}`;
@@ -698,6 +701,7 @@ export default class Settings extends SerializableBase {
 
 		if (!['auto', 'gpu', 'cpu'].includes(settings.exportSettings.renderer ?? '')) {
 			settings.exportSettings.renderer = 'auto';
+			shouldSave = true;
 		}
 		const performanceProfile = settings.exportSettings.performanceProfile as string;
 		if (performanceProfile === 'fastest') {

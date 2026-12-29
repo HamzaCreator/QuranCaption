@@ -183,6 +183,18 @@ export async function prependRecitationIntro(
 				}
 			}
 		}
+		// Les effets d'écran et mouvements de caméra portent des plages absolues sur la timeline.
+		for (const effect of [
+			...Object.values(project.content.screenEffects),
+			...project.content.cameraMotion
+		]) {
+			effect.start += offsetMs;
+			if (effect.end !== null) effect.end += offsetMs;
+			for (const range of effect.additionalRanges ?? []) {
+				range.startTime += offsetMs;
+				range.endTime += offsetMs;
+			}
+		}
 		preserveShiftedWordTimings(
 			project,
 			subtitleTrack.clips.filter((clip) => clip instanceof SubtitleClip)

@@ -282,8 +282,8 @@ export default class ModalManager {
 		maxlength: number = 100,
 		placeholder: string = get(LL).common.enterTextHere(),
 		inputType: 'text' | 'reciters' | 'speakers' | 'multiline' | 'custom-text' | string[] = 'text'
-	): Promise<string> {
-		return new Promise<string>((resolve) => {
+	): Promise<string | undefined> {
+		return new Promise<string | undefined>((resolve) => {
 			// Créer un conteneur pour le modal
 			const container = document.createElement('div');
 			container.className = 'modal-wrapper';
@@ -298,7 +298,7 @@ export default class ModalManager {
 					maxlength: maxlength,
 					placeholder: placeholder,
 					inputType: inputType,
-					resolve: (result: string) => {
+					resolve: (result: string | undefined) => {
 						// Nettoyer et résoudre
 						unmount(input);
 						container.remove();

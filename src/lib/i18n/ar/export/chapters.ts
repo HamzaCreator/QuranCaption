@@ -12,11 +12,11 @@ export default {
 	chapterPerJuz: 'الفصل في الجزء',
 	chapterPerJuzDescription: 'إنشاء فصل واحد لكل جزء في المخطط الزمني للفيديو الخاص بك.',
 	chapterPerRub: 'فصل في الربع',
-	chapterPerRubDescription: 'إنشاء فصل واحد لكل فرك في المخطط الزمني للفيديو الخاص بك.',
+	chapterPerRubDescription: 'إنشاء فصل واحد لكل ربع في المخطط الزمني للفيديو الخاص بك.',
 	chapterFormatSuggestion: 'قد ترغب في تغيير تنسيق النص إلى "{format}"',
 	chapterFormatHizb: 'حزب <hizb-number>',
 	chapterFormatJuz: 'جزء <juz-number>',
-	chapterFormatRub: 'فرك <rub-number>',
+	chapterFormatRub: 'ربع <rub-number>',
 	howToUse: 'كيفية الاستخدام',
 	youtubeIntegration: 'التكامل يوتيوب',
 	youtubeIntegrationDescription:

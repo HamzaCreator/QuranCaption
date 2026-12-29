@@ -45,11 +45,14 @@ export class TrackClipQueries {
 		includeEnd = true
 	): number {
 		if (!this.areSortedByStartTime(clips)) {
-			return clips.findIndex(
-				(clip) =>
-					timeMs >= clip.startTime &&
-					(timeMs < clip.endTime || (includeEnd && timeMs === clip.endTime))
-			);
+			let found = -1;
+			for (let index = 0; index < clips.length; index++) {
+				const clip = clips[index];
+				if (timeMs < clip.startTime) continue;
+				if (timeMs > clip.endTime || (!includeEnd && timeMs === clip.endTime)) continue;
+				if (found === -1 || clip.startTime >= clips[found].startTime) found = index;
+			}
+			return found;
 		}
 		let low = 0;
 		let high = clips.length - 1;

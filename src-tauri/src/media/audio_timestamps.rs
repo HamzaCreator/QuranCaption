@@ -140,6 +140,24 @@ fn probe_audio_for_retime(file_path_str: &str) -> (String, String, u32, u32, u32
 /// - **Repli (ré-encodage)** : sinon, on ré-encode l'audio avec `asetpts=N/SR/TB`
 ///   en PRÉSERVANT le débit source (pas de gonflement).
 ///
+/// Vérifie si le fichier contient une piste vidéo avant de choisir le mappage.
+/// Retourne `None` si FFprobe échoue pour conserver le comportement par extension.
+fn has_video_stream(file_path: &str) -> Option<bool> {
+    crate::media::ffmpeg::run_media_ffprobe(&[
+        "-v",
+        "error",
+        "-select_streams",
+        "v",
+        "-show_entries",
+        "stream=index",
+        "-of",
+        "csv=p=0",
+        file_path,
+    ])
+    .ok()
+    .map(|output| !output.trim().is_empty())
+}
+
 /// Remplacement sur place (temp -> rename), sans ré-encodage vidéo.
 #[tauri::command]
 pub fn normalize_audio_timestamps(file_path: String) -> Result<(), String> {
@@ -168,10 +186,12 @@ pub fn normalize_audio_timestamps(file_path: String) -> Result<(), String> {
         PathBuf::from(format!("{}_retime_backup.{}", file_stem, extension))
     };
 
+    let container = extension.to_lowercase();
+    let is_mp4_family = matches!(container.as_str(), "mp4" | "m4v" | "mov" | "m4a");
     let is_audio_only = matches!(
-        extension.to_lowercase().as_str(),
+        container.as_str(),
         "mp3" | "wav" | "flac" | "aac" | "ogg" | "m4a" | "opus" | "weba"
-    );
+    ) || matches!(has_video_stream(&file_path_str), Some(false));
 
     // Décision de stratégie d'après les caractéristiques du flux audio.
     let (codec_name, profile, sample_rate, tb_num, tb_den, source_bitrate) =
@@ -207,7 +227,9 @@ pub fn normalize_audio_timestamps(file_path: String) -> Result<(), String> {
                 ["-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-bsf:a"].map(String::from),
             );
             args.push(setts);
-            args.extend(["-movflags", "+faststart"].map(String::from));
+            if is_mp4_family {
+                args.extend(["-movflags", "+faststart"].map(String::from));
+            }
         }
     } else {
         // Repli : ré-encodage audio en PRÉSERVANT le débit source (pas de gonflement).
@@ -233,14 +255,17 @@ pub fn normalize_audio_timestamps(file_path: String) -> Result<(), String> {
                     "copy",
                     "-af",
                     "asetpts=N/SR/TB",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
                 ]
                 .map(String::from),
             );
+            if is_mp4_family {
+                args.extend(["-c:a", "aac"].map(String::from));
+            }
+            args.push("-b:a".into());
             args.push(bitrate);
-            args.extend(["-movflags", "+faststart"].map(String::from));
+            if is_mp4_family {
+                args.extend(["-movflags", "+faststart"].map(String::from));
+            }
         }
     }
     args.push("-y".into());

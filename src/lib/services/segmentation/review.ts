@@ -572,8 +572,9 @@ async function computeCloudTimings(
 						ref_to: existing.refTo,
 						matched_text: existing.matchedText,
 						special_type: existing.specialType,
-						time_from: existing.timeFrom,
-						time_to: existing.timeTo,
+						// Les mots renvoyés sont relatifs aux bornes réellement demandées pour ce clip.
+						time_from: segments[index].time_from,
+						time_to: segments[index].time_to,
 						words: []
 					}
 				: segments[index];

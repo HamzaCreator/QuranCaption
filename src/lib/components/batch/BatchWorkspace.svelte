@@ -1667,6 +1667,8 @@
 	onkeydown={(e) => {
 		if (
 			e.key === 'Escape' &&
+			!e.defaultPrevented &&
+			!document.querySelector('.modal-wrapper') &&
 			(drawer ||
 				adding ||
 				showStyleModal ||

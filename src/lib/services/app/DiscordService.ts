@@ -80,7 +80,7 @@ class DiscordService {
 			state:
 				reciter && reciter !== 'not set'
 					? get(LL).settings.workingOnProject({ name, reciter })
-					: `Working on ${name}`,
+					: get(LL).settings.workingOnProjectWithoutReciter({ name }),
 			large_image_key: 'logo',
 			large_image_text: 'Quran Caption',
 			small_image_key: 'edit',

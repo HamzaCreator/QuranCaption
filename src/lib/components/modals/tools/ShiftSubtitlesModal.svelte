@@ -53,9 +53,18 @@
 			else toast.error(get(LL).editor[reason]());
 		});
 		if (success) {
-			const scope = fromMs > 0 ? ` (from ${fromMs / 1000}s onward)` : '';
+			const copy = get(LL);
+			const scope = fromMs > 0 ? copy.tools.subtitlesShiftedScope({ time: fromMs / 1000 }) : '';
 			toast.success(
-				get(LL).tools.subtitlesShifted({ amount: shiftAmount, unit, direction, scope })
+				copy.tools.subtitlesShifted({
+					amount: shiftAmount,
+					unit: unit === 'seconds' ? copy.common.seconds() : copy.common.milliseconds(),
+					direction:
+						direction === 'left'
+							? copy.editor.touchTimeline.left()
+							: copy.editor.touchTimeline.right(),
+					scope
+				})
 			);
 			close();
 		}

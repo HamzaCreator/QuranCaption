@@ -1,6 +1,6 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::media::ffmpeg::run_media_ffmpeg;
+use crate::media::ffmpeg::{run_media_ffmpeg, run_media_ffprobe};
 use crate::utils::path;
 use crate::utils::temp_file::{unique_temp_path, TempFileGuard};
 
@@ -38,6 +38,8 @@ pub(crate) fn merge_audio_clips_for_segmentation(
         .map(|(_, _, end_ms, _)| *end_ms)
         .max()
         .unwrap_or(0);
+    // Un clip sans piste audio ne doit pas créer d'entrée [idx:a] inexistante.
+    normalized.retain(|(path, _, _, _)| has_audio_stream(path));
     let merged_path = unique_temp_path("qurancaption-seg-merged", "wav")?;
     let guard = TempFileGuard(merged_path.clone());
 
@@ -68,16 +70,20 @@ pub(crate) fn merge_audio_clips_for_segmentation(
         ));
     }
 
-    let mut inputs = "[asilence]".to_string();
-    for idx in 0..normalized.len() {
-        inputs.push_str(&format!("[a{}]", idx));
+    if normalized.is_empty() {
+        filters.push("[asilence]anull[mix]".to_string());
+    } else {
+        let mut inputs = "[asilence]".to_string();
+        for idx in 0..normalized.len() {
+            inputs.push_str(&format!("[a{}]", idx));
+        }
+        filters.push(format!(
+            "{}amix=inputs={}:duration=longest:normalize=0:dropout_transition=0,atrim=start=0:end={:.6},asetpts=PTS-STARTPTS[mix]",
+            inputs,
+            normalized.len() + 1,
+            total_s
+        ));
     }
-    filters.push(format!(
-        "{}amix=inputs={}:duration=longest:normalize=0:dropout_transition=0,atrim=start=0:end={:.6},asetpts=PTS-STARTPTS[mix]",
-        inputs,
-        normalized.len() + 1,
-        total_s
-    ));
 
     let filter_complex = filters.join(";");
     args.extend([
@@ -97,6 +103,25 @@ pub(crate) fn merge_audio_clips_for_segmentation(
         return Err(format!("ffmpeg merge error: {}", error));
     }
     Ok((merged_path, guard))
+}
+
+/// Vérifie via FFprobe que le fichier contient une piste audio exploitable.
+/// En cas d'échec de sonde, on conserve le clip pour ne pas masquer l'erreur FFmpeg.
+pub(super) fn has_audio_stream(path: &Path) -> bool {
+    let path_str = path.to_string_lossy();
+    run_media_ffprobe(&[
+        "-v",
+        "error",
+        "-select_streams",
+        "a",
+        "-show_entries",
+        "stream=index",
+        "-of",
+        "csv=p=0",
+        path_str.as_ref(),
+    ])
+    .map(|output| !output.trim().is_empty())
+    .unwrap_or(true)
 }
 
 /// Produit le même WAV mono pour QUD et QuranReciteToText.
@@ -202,19 +227,19 @@ fn wait_for_space(
 
 /// Après un arrêt brutal, ne retire que les fichiers de segmentation de processus disparus.
 #[cfg(desktop)]
-fn cleanup_once() {
+pub(super) fn cleanup_once() {
     static CLEAN: std::sync::Once = std::sync::Once::new();
     CLEAN.call_once(|| cleanup_in(&std::env::temp_dir()));
 }
 
-/// Limite le nettoyage aux trois formats de noms produits par la segmentation.
+/// Limite le nettoyage aux formats de noms produits par la segmentation et Hifz.
 #[cfg(desktop)]
 fn cleanup_in(directory: &std::path::Path) {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return;
     };
     let pattern = regex::Regex::new(
-        r"^(qc-recitation|qc-mix|qurancaption-seg)-([0-9]+)-[0-9]{18,20}-[0-9]+\.(wav|f32le|ogg)$",
+        r"^(qc-recitation|qc-mix|qurancaption-seg(?:-merged)?|qurancaption-hifz-silence|qurancaption-hifz-filter)-([0-9]+)-[0-9]{18,20}-[0-9]+\.(wav|f32le|ogg|txt)$",
     )
     .unwrap();
     let mut system = sysinfo::System::new();
@@ -226,7 +251,12 @@ fn cleanup_in(directory: &std::path::Path) {
         };
         if !matches!(
             (&parts[1], &parts[3]),
-            ("qc-recitation", "wav") | ("qc-mix", "f32le") | ("qurancaption-seg", "ogg")
+            ("qc-recitation", "wav")
+                | ("qc-mix", "f32le")
+                | ("qurancaption-seg", "ogg")
+                | ("qurancaption-seg-merged", "wav")
+                | ("qurancaption-hifz-silence", "wav")
+                | ("qurancaption-hifz-filter", "txt")
         ) {
             continue;
         }

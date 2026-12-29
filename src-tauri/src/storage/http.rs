@@ -38,7 +38,14 @@ pub async fn download_file(
     let mut temp_os = path_buf.as_os_str().to_os_string();
     temp_os.push(".part");
     let temp_path = std::path::PathBuf::from(temp_os);
+    struct PartialFile(std::path::PathBuf);
+    impl Drop for PartialFile {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
     let _ = tokio::fs::remove_file(&temp_path).await;
+    let _partial = PartialFile(temp_path.clone());
 
     // Pas de timeout total : les longues sourates (>100 Mo) peuvent dépasser
     // n'importe quelle limite fixe sur une connexion lente. On borne uniquement

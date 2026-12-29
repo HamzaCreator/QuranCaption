@@ -16,6 +16,7 @@ import Exporter, {
 } from '$lib/services/export/Exporter';
 import { generateYouTubeChapters, type YouTubeChaptersChoice } from '../export/youtubeChapters';
 import { generateSubtitlesJson } from '../export/subtitleContent';
+import { videoEncoding } from '../export/videoEncoding';
 import ExportService from '../export/ExportService';
 import ExportFileService from '../export/ExportFileService';
 import { BatchService } from './BatchService';
@@ -194,7 +195,7 @@ export async function inspectBatchExportEligibility(
 				!(await Promise.all(usedAssets.map((asset) => exists(asset.filePath)))).every(Boolean)
 			)
 				reason = 'ASSET_MISSING';
-			else if (!Number.isFinite(settings.fps) || settings.fps <= 0)
+			else if (videoEncoding(settings, settings.videoCodec ?? undefined).invalid)
 				reason = 'EXPORT_SETTINGS_INVALID';
 			else if (
 				!subtitleTrack.clips.some(

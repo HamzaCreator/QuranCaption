@@ -1,7 +1,7 @@
 import type { Style, StyleKeyframe, StyleName, StylesData } from '$lib/classes/styles';
 import { interpolateKeyframeColor } from '$lib/classes/styles/styleRuntime';
 import type { Project } from '$lib/classes/project/Project';
-import { CustomClip, type Clip } from '$lib/classes/timeline/clips/Clip.svelte';
+import { CustomClip, CustomTextClip, type Clip } from '$lib/classes/timeline/clips/Clip.svelte';
 import { sampleCurve } from '$lib/core/keyframes';
 import { normalizeTimeMs } from '$lib/core/time';
 import { projectOf } from '../session/projectSession';
@@ -117,6 +117,7 @@ export function cropTimelineStyles(project: Project, start: number, end: number)
 			kept.set(clip.id, clip);
 			if (clip instanceof CustomClip && clip.category)
 				retimeStyleKeys(clip.category.styles, clip, -start);
+			if (clip instanceof CustomTextClip) retimeStyleKeys(clip.inheritedStyles, clip, -start);
 		}
 	}
 	for (const target of videoStyle.styles) {

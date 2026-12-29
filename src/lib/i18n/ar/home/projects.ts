@@ -125,7 +125,7 @@ export default {
 	searchProject: 'مشروع البحث',
 	needAssistance: 'هل تحتاج إلى المساعدة؟',
 	assistanceDescription: 'شاهد الإرشادات أدناه أو افتح الوثائق الكاملة لمزيد من التفاصيل.',
-	quranCaptionOverview: 'نظرة عامة على شرح القرآن',
+	quranCaptionOverview: 'نظرة عامة على Quran Caption',
 	openOnlineDocumentation: 'افتح الوثائق عبر الإنترنت',
 	projectKind: 'نوع المشروع',
 	recitation: 'تلاوة القرآن الكريم',

@@ -450,12 +450,17 @@ function buildHifzSequenceGroups(
 		Math.round(options.firstLastRepeatCount ?? safeRepeatCount)
 	);
 	const sequence: HifzPlanGroup[] = [];
+	// Les bornes envoyées à Rust sont des entiers : arrondir comme buildHifzPlanGroups.
+	const fullSequenceBounds = templates.map((template) => {
+		const startMs = Math.max(0, Math.round(template.originalStartMs));
+		return { startMs, endMs: Math.max(startMs + 1, Math.round(template.originalEndMs)) };
+	});
 	const fullSequence = combineHifzPlanGroups(
 		[
 			{
 				templateIndices: templates.map((_, index) => index),
-				startMs: Math.min(...templates.map((template) => template.originalStartMs)),
-				endMs: Math.max(...templates.map((template) => template.originalEndMs)),
+				startMs: Math.min(...fullSequenceBounds.map((entry) => entry.startMs)),
+				endMs: Math.max(...fullSequenceBounds.map((entry) => entry.endMs)),
 				repeatCount: 1,
 				isRepeatable: false
 			}
@@ -976,8 +981,8 @@ export async function applyHifzRepetitionToProject(
 			silenceBetweenRepetitionsMultiplier
 		);
 		if (signal?.aborted || !valid()) {
-			// FFmpeg peut terminer après l’annulation. Seul le fichier produit par cette tâche est jeté.
-			if (signal?.aborted) await remove(generatedAudio.asset.filePath).catch(() => {});
+			// FFmpeg peut terminer après l’annulation ou un changement de projet : seul ce fichier est jeté.
+			await remove(generatedAudio.asset.filePath).catch(() => {});
 			return { status: 'stale' };
 		}
 		const repeatedClips = repetitionPlan.placements

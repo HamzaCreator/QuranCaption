@@ -128,7 +128,7 @@ export default {
 		f2v10: 'Éclat par mot',
 		f2v11: 'Balancier',
 		f2v12: 'Pulsation double',
-		f2v13: 'Aller-retour',
+		f2v13: 'Dérive',
 		f2v14: 'Valse des mots',
 		f2v15: 'Marée',
 		f3v0: 'Tracé RTL',

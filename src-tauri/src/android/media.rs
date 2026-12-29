@@ -134,7 +134,7 @@ pub fn execute_ffmpeg_cancellable(
             last_time_ms = snapshot.time_ms;
             on_progress(last_time_ms);
         }
-        if snapshot.state == "COMPLETED" || snapshot.state == "FAILED" {
+        if matches!(snapshot.state.as_str(), "COMPLETED" | "FAILED" | "CANCELLED") {
             let output = if snapshot.failure_stack_trace.is_empty() {
                 snapshot.output
             } else {

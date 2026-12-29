@@ -587,7 +587,7 @@ export function validateAIProjectTranslationBatch(
 			continue;
 		}
 		const item = rawItem as Record<string, unknown>;
-		const id = Number(item.i);
+		const id = typeof item.i === 'number' ? item.i : NaN;
 		const candidate = candidateById.get(id);
 		if (!Number.isInteger(id) || !candidate || seenIds.has(id)) {
 			errors.push(copy.unexpectedId({ id: String(item.i) }));
@@ -688,8 +688,8 @@ export function validateAIProjectTranslationBatch(
 			const record = value as Record<string, unknown>;
 			const anchorId = typeof record.i === 'string' ? anchorIds.get(record.i) : undefined;
 			const expectation = expectedRanges.find((entry) => entry.anchor.id === anchorId);
-			const start = Number(record.s);
-			const end = Number(record.e);
+			const start = typeof record.s === 'number' ? record.s : NaN;
+			const end = typeof record.e === 'number' ? record.e : NaN;
 			if (
 				!anchorId ||
 				!expectation ||

@@ -68,8 +68,10 @@ fn parse_ytdlp_progress_percent(line: &str) -> Option<f64> {
     let percent_index = line.find('%')?;
     let before_percent = line[..percent_index].trim_end();
     let number_start = before_percent
-        .rfind(|c: char| !c.is_ascii_digit() && c != '.' && c != ',')
-        .map(|idx| idx + 1)
+        .char_indices()
+        .rev()
+        .find(|(_, c)| !c.is_ascii_digit() && *c != '.' && *c != ',')
+        .map(|(idx, c)| idx + c.len_utf8())
         .unwrap_or(0);
     let percent_str = before_percent[number_start..].trim().replace(',', ".");
 

@@ -15,7 +15,7 @@ export default {
 		'Trek video kosong. Gunakan gambar ini sebagai latar belakang untuk seluruh video? Pilih Tidak untuk menambahkannya sebagai klip linimasa biasa.',
 	loopingError: 'Kesalahan looping',
 	canOnlyEnableLoopIfOnlyClip:
-		'Kamu hanya bisa mengaktifkan "Loop until the end" jika ini satu-satunya klip di track.',
+		'Kamu hanya bisa mengaktifkan "Ulangi hingga akhir klip" jika ini satu-satunya klip di track.',
 	antiCollisionNotice: 'Gaya anti-tabrakan diaktifkan',
 	antiCollisionNoticeHelpEnabled:
 		'aktif. Fitur ini menggeser takarir secara otomatis agar tidak tumpang tindih. Nonaktifkan untuk mempertahankan posisi yang Anda pilih.',

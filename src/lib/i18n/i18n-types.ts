@@ -8980,6 +8980,11 @@ type RootTranslation = {
 		 */
 		workingOnProject: RequiredParams<'name' | 'reciter'>;
 		/**
+		 * W​o​r​k​i​n​g​ ​o​n​ ​{​n​a​m​e​}
+		 * @param {unknown} name
+		 */
+		workingOnProjectWithoutReciter: RequiredParams<'name'>;
+		/**
 		 * C​a​p​t​i​o​n​i​n​g
 		 */
 		captioningStatus: string;
@@ -20019,6 +20024,11 @@ type RootTranslation = {
 		 */
 		subtitlesShifted: RequiredParams<'amount' | 'direction' | 'scope' | 'unit'>;
 		/**
+		 *  ​(​f​r​o​m​ ​{​t​i​m​e​}​s​ ​o​n​w​a​r​d​)
+		 * @param {unknown} time
+		 */
+		subtitlesShiftedScope: RequiredParams<'time'>;
+		/**
 		 * S​e​l​e​c​t​ ​A​y​a​h​ ​R​a​n​g​e
 		 */
 		selectAyahRange: string;
@@ -30664,6 +30674,10 @@ export type TranslationFunctions = {
 		 * Working on {name} ({reciter})
 		 */
 		workingOnProject: (arg: { name: unknown; reciter: unknown }) => LocalizedString;
+		/**
+		 * Working on {name}
+		 */
+		workingOnProjectWithoutReciter: (arg: { name: unknown }) => LocalizedString;
 		/**
 		 * Captioning
 		 */
@@ -41535,6 +41549,10 @@ export type TranslationFunctions = {
 			scope: unknown;
 			unit: unknown;
 		}) => LocalizedString;
+		/**
+		 *  (from {time}s onward)
+		 */
+		subtitlesShiftedScope: (arg: { time: unknown }) => LocalizedString;
 		/**
 		 * Select Ayah Range
 		 */

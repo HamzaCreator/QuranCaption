@@ -322,7 +322,13 @@ export function readProjectFile(value: unknown, kinds: string | readonly string[
 	)
 		throw new TypeError('Invalid verse range');
 	for (const verses of Object.values(content.projectTranslation.versesTranslations)) {
-		if (!record(verses) || Object.keys(verses).some((key) => !parseVerseKey(key)))
+		if (
+			!record(verses) ||
+			Object.entries(verses).some(([key, value]) => {
+				const parsed = parseVerseKey(key);
+				return !parsed || typeof value !== 'string' || key !== `${parsed.surah}:${parsed.verse}`;
+			})
+		)
 			throw new TypeError('Invalid translated verse');
 	}
 	const context = content.segmentationContext;

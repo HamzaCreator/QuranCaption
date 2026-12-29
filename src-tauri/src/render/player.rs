@@ -213,6 +213,9 @@ pub fn run(
                             state.preparing = None;
                             state.error = e;
                             preparing = None;
+                            if let Some(done) = scrub_done.take() {
+                                let _ = done.try_send(());
+                            }
                             continue;
                         }
                     }
@@ -238,6 +241,9 @@ pub fn run(
                         st.playing = false;
                         st.preparing = None;
                         preparing = None;
+                        if let Some(done) = scrub_done.take() {
+                            let _ = done.try_send(());
+                        }
                         continue;
                     }
                     status.lock().unwrap().duration = playback_duration;
@@ -318,6 +324,9 @@ pub fn run(
         }
         let Some(media) = &sources else {
             dirty = false;
+            if let Some(done) = scrub_done {
+                let _ = done.try_send(());
+            }
             continue;
         };
         let end = audition_end.unwrap_or(playback_duration);

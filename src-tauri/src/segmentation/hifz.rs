@@ -88,10 +88,14 @@ fn build_hifz_filter_graph(segments: &[HifzAudioSegment]) -> Result<(String, i64
 
         for repetition_index in 0..repeat_count {
             let label = format!("h{}", segment_index);
+            let duration_s = (end_ms - start_ms) as f64 / 1000.0;
+            // Garde exactement la durée prévue même si le segment dépasse la fin du média.
             filter_lines.push(format!(
-                "[0:a]atrim=start={:.6}:end={:.6},asetpts=PTS-STARTPTS[{}]",
+                "[0:a]atrim=start={:.6}:end={:.6},asetpts=PTS-STARTPTS,apad=whole_dur={:.6},atrim=duration={:.6}[{}]",
                 start_ms as f64 / 1000.0,
                 end_ms as f64 / 1000.0,
+                duration_s,
+                duration_s,
                 label
             ));
             concat_inputs.push_str(&format!("[{}]", label));
@@ -164,6 +168,12 @@ fn resolve_source_audio_path(
             normalized.to_string_lossy()
         ));
     }
+    if !super::audio_merge::has_audio_stream(&normalized) {
+        return Err(format!(
+            "Audio file has no audio stream: {}",
+            normalized.to_string_lossy()
+        ));
+    }
 
     Ok((normalized, Vec::new()))
 }
@@ -213,6 +223,9 @@ pub async fn generate_hifz_audio(
     if segments.is_empty() {
         return Err("No Hifz audio segments were provided".to_string());
     }
+
+    #[cfg(desktop)]
+    super::audio_merge::cleanup_once();
 
     #[cfg(not(target_os = "android"))]
     let ffmpeg_path =

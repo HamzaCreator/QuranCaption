@@ -123,11 +123,11 @@
 					data-custom-dimension
 					type="number"
 					class="w-full"
-					oninput={(event) =>
-						onChange({
-							width: parseInt((event.target as HTMLInputElement).value),
-							height: asDimensionValue(value).height
-						})}
+					oninput={(event) => {
+						const width = (event.target as HTMLInputElement).valueAsNumber;
+						if (Number.isFinite(width) && width >= 256 && width <= 7680)
+							onChange({ width: Math.round(width), height: asDimensionValue(value).height });
+					}}
 					value={asDimensionValue(value).width}
 					min="256"
 					max="7680"
@@ -137,11 +137,11 @@
 					data-custom-dimension
 					type="number"
 					class="w-full"
-					oninput={(event) =>
-						onChange({
-							width: asDimensionValue(value).width,
-							height: parseInt((event.target as HTMLInputElement).value)
-						})}
+					oninput={(event) => {
+						const height = (event.target as HTMLInputElement).valueAsNumber;
+						if (Number.isFinite(height) && height >= 144 && height <= 4320)
+							onChange({ width: asDimensionValue(value).width, height: Math.round(height) });
+					}}
 					value={asDimensionValue(value).height}
 					min="144"
 					max="4320"

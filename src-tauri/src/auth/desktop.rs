@@ -7,7 +7,8 @@ const PENDING_WINDOW_KEY: &str = "quran_auth_pending_window";
 const HF_CLOUD_TOKEN_KEY: &str = "hugging_face_cloud_token";
 const SESSION_CHUNK_KEY_PREFIX: &str = "quran_auth_session__chunk_";
 const CHUNKED_SENTINEL_PREFIX: &str = "__chunked__:";
-const MAX_SECURE_VALUE_UTF16_LEN: usize = 2_000;
+// Windows refuse les identifiants de plus de 2 560 octets, soit 1 280 unités UTF-16.
+const MAX_SECURE_VALUE_UTF16_LEN: usize = 1_024;
 
 fn normalize_key(key: &str) -> Result<String, String> {
     match key {
@@ -108,12 +109,16 @@ fn clear_chunked_session_parts_if_needed(existing_base_value: Option<&str>) -> R
 /// Stocke une valeur sensible dans le coffre-fort du système.
 #[tauri::command]
 pub fn quran_auth_secure_set(key: String, value: String) -> Result<(), String> {
+    let chunks = (key == SESSION_KEY && value.encode_utf16().count() > MAX_SECURE_VALUE_UTF16_LEN)
+        .then(|| split_into_utf16_chunks(&value, MAX_SECURE_VALUE_UTF16_LEN));
+    if chunks.as_ref().is_some_and(|chunks| chunks.len() > 64) {
+        return Err("Session is too large for the OS secure store".into());
+    }
+
     let existing_base_value = get_single_secure_value(&key)?;
     clear_chunked_session_parts_if_needed(existing_base_value.as_deref())?;
 
-    if key == SESSION_KEY && value.encode_utf16().count() > MAX_SECURE_VALUE_UTF16_LEN {
-        let chunks = split_into_utf16_chunks(&value, MAX_SECURE_VALUE_UTF16_LEN);
-
+    if let Some(chunks) = chunks {
         for (index, chunk) in chunks.iter().enumerate() {
             set_single_secure_value(&chunk_key(index), chunk)?;
         }

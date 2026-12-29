@@ -717,7 +717,7 @@ html[dir='rtl'] .rtl-mirror {
 	left: 0;
 	width: calc(100vw / var(--ui-scale, 1));
 	height: 100vh;
-	z-index: 999;
+	z-index: 10000;
 	display: flex;
 	justify-content: center;
 	align-items: center;
@@ -757,7 +757,7 @@ html[dir='rtl'] .rtl-mirror {
 	background: rgb(0 0 0 / 45%);
 	height: var(--visible-height, 100dvh) !important;
 	inset-block-start: 0 !important;
-	z-index: 999 !important;
+	z-index: 10000 !important;
 }
 
 .compact-sheet-content {
@@ -896,7 +896,7 @@ button[aria-busy='true'] {
 
 .context-menu {
 	position: fixed;
-	z-index: 10000;
+	z-index: 10001;
 	width: max-content;
 	min-width: min(11rem, 100vw - 12px);
 	max-width: calc(100vw - 12px);

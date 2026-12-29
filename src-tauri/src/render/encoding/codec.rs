@@ -268,6 +268,10 @@ pub fn choose_h265_codec(
         } else {
             vec!["-pix_fmt".to_string(), "yuv420p".to_string()]
         };
+        if codec == "hevc_nvenc" {
+            // Le débit NVENC par défaut est insuffisant pour les fonds animés.
+            params.extend(["-rc", "constqp", "-qp", "14"].map(String::from));
+        }
         params.extend(["-tag:v".to_string(), "hvc1".to_string()]);
         return (codec.to_string(), params, extra);
     }

@@ -222,7 +222,7 @@ export class ProjectDetail extends SerializableBase {
 	): T {
 		const detail = super.fromJSON.call(this, data) as T;
 		if (detail instanceof ProjectDetail) {
-			detail.reciter = detail.reciter || 'not set';
+			detail.reciter = detail.reciter || (detail.kind === 'speech' ? 'Unknown speaker' : 'not set');
 			detail.batchId = detail.batchId ?? null;
 			detail.batchOrder = detail.batchOrder ?? null;
 		}

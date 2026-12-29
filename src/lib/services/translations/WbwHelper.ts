@@ -600,7 +600,9 @@ function getManualWordByWordWordIndexAtCursor(
 
 	if (matchingIndex !== -1) return matchingIndex;
 	if (cursorTimeS <= draftWords[0].start) return 0;
-	return draftWords.length - 1;
+	// Dans un silence entre deux mots, viser le mot suivant plutôt que le dernier du segment.
+	const nextIndex = draftWords.findIndex((word) => word.start > cursorTimeS);
+	return nextIndex === -1 ? draftWords.length - 1 : nextIndex;
 }
 
 /**

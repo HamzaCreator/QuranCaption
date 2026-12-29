@@ -527,13 +527,7 @@ export class SubtitleClip extends ClipWithTranslation<Translation> {
 			?.content.videoStyle.getStylesOfTarget('arabic')
 			?.findStyle('mushaf-style')?.value
 	): string {
-		if (this.isLastWordsOfVerse) {
-			// Indopak may lack the ornamental verse-number glyph,
-			// so the number is rendered with Hafs in a nested span.
-			if (mushafStyle === 'Indopak')
-				return `<span style="direction: rtl; unicode-bidi: isolate;">${text} <span style="font-family:Hafs;">${this.latinToArabicNumbers(this.verse)}</span></span>`;
-			else return text + ` ${this.latinToArabicNumbers(this.verse)}`;
-		}
+		if (this.isLastWordsOfVerse) return text + ` ${this.latinToArabicNumbers(this.verse)}`;
 		return text;
 	}
 

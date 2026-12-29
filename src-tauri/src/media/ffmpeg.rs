@@ -40,7 +40,7 @@ pub(crate) fn run_media_ffmpeg(arguments: &[String]) -> Result<(bool, String), S
 }
 
 /// Exécute la même requête FFprobe via FFmpegKit ou le binaire desktop.
-pub(super) fn run_media_ffprobe(arguments: &[&str]) -> Result<String, String> {
+pub(crate) fn run_media_ffprobe(arguments: &[&str]) -> Result<String, String> {
     #[cfg(target_os = "android")]
     {
         let args = arguments

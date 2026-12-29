@@ -32,7 +32,7 @@
 		maxlength?: number;
 		placeholder?: string;
 		inputType?: 'text' | 'reciters' | 'speakers' | 'multiline' | 'custom-text' | string[];
-		resolve: (result: string) => void;
+		resolve: (result: string | undefined) => void;
 	} = $props();
 
 	const multiline = $derived(inputType === 'multiline' || inputType === 'custom-text');
@@ -43,10 +43,11 @@
 	}
 
 	function handleCancel() {
-		resolve(defaultText);
+		resolve(undefined);
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
+		if (event.isComposing) return;
 		if (event.key === 'Enter' && !multiline && !Array.isArray(inputType)) {
 			handleConfirm();
 		} else if (event.key === 'Escape') {

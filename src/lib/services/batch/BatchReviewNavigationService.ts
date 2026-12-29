@@ -474,16 +474,16 @@ export async function deleteCurrentBatchReviewProject(): Promise<void> {
 			(candidate) => candidate.projectId === project.detail.id
 		);
 		if (currentIndex < 0) throw new Error('INVALID_BATCH_REVIEW_PROJECT');
+		/** @param {typeof ordered[number]} candidate Projet candidat. @returns {boolean} Projet encore à revoir. */
+		const needsReview = (candidate: (typeof ordered)[number]) =>
+			session.kind === 'translation' && session.editionName
+				? candidate.translations[session.editionName]?.status === 'needs_review'
+				: candidate.segmentation.status === 'needs_review';
 		const target =
 			session.scope === 'batch'
 				? (ordered[currentIndex + 1] ?? ordered[currentIndex - 1])
-				: ordered
-						.slice(currentIndex + 1)
-						.find((candidate) =>
-							session.kind === 'translation' && session.editionName
-								? candidate.translations[session.editionName]?.status === 'needs_review'
-								: candidate.segmentation.status === 'needs_review'
-						);
+				: (ordered.slice(currentIndex + 1).find(needsReview) ??
+					ordered.slice(0, currentIndex).reverse().find(needsReview));
 		const kind = session.kind ?? 'segmentation';
 		const editionName = session.editionName;
 		await BatchService.deleteProjects(batch, [project.detail.id]);

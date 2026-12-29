@@ -448,6 +448,7 @@ export class ProjectService {
 			if (!(await exists(projectsPath))) {
 				// Si le dossier n'existe pas, c'est que l'utilisateur n'a
 				// pas encore créer de projet
+				globalState.userProjectsDetails = [];
 				return [];
 			}
 

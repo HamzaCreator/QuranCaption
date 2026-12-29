@@ -258,7 +258,7 @@ export class IOSScene {
 			void video.play().catch(() => {});
 			await ready;
 			video.pause();
-		} catch (error) {
+		} catch {
 			video.pause();
 			video.remove();
 			video.removeAttribute('src');

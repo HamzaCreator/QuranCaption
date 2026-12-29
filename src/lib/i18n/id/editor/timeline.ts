@@ -9,7 +9,7 @@ export default {
 	cannotShiftBeforeZero: 'Tidak bisa menggeser: satu atau lebih takarir akan mulai sebelum 0ms.',
 	clipAdditionError: 'Kesalahan penambahan klip',
 	cannotAddMoreClips:
-		'Tidak bisa menambahkan klip lagi karena klip dengan "Loop until the end" sudah ada.',
+		'Tidak bisa menambahkan klip lagi karena klip dengan "Ulangi hingga akhir klip" sudah ada.',
 	moveClipLeft: 'Geser klip sejauh mungkin ke kiri',
 	audioOverlapHint:
 		'Tips: seret satu klip audio ke atas klip lain di linimasa untuk menumpuk dan memutar keduanya secara bersamaan.',

@@ -101,8 +101,8 @@ export class Asset extends SerializableBase {
 		// Supprime les doubles slashes sauf pour les protocoles (://)
 		normalized = normalized.replace(/\/+/g, '/');
 
-		// Gère le cas spécial des chemins UNC Windows (\\server\share -> //server/share)
-		if (filePath.startsWith('\\\\')) {
+		// Gère le cas spécial des chemins UNC Windows (\\server\share ou //server/share)
+		if (/^(\\\\|\/\/)/.test(filePath)) {
 			normalized = '//' + normalized.substring(1);
 		}
 

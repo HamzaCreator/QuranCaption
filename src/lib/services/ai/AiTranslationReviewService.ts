@@ -279,7 +279,7 @@ export function validateAiTranslationReviewBatchResult(
 			continue;
 		}
 		const issue = issueValue as Record<string, unknown>;
-		const id = Number(issue.id);
+		const id = typeof issue.id === 'number' ? issue.id : NaN;
 		const reason = String(issue.reason ?? '') as AiTranslationReviewReason;
 		const candidate = candidates.get(id);
 		if (!Number.isInteger(id) || !candidate) {

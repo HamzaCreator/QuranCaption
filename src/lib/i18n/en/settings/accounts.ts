@@ -41,6 +41,7 @@ export default {
 	idle: 'Idle',
 	creatingQuranVideo: 'Creating a Quran video',
 	workingOnProject: 'Working on {name} ({reciter})',
+	workingOnProjectWithoutReciter: 'Working on {name}',
 	captioningStatus: 'Captioning',
 	unableToStartSignIn: 'Unable to start Quran.com sign-in.',
 	authDataIncomplete: 'Authentication data is incomplete.',

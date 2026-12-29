@@ -41,6 +41,7 @@ export default {
 	idle: 'Siaga',
 	creatingQuranVideo: 'Sedang membuat video Quran',
 	workingOnProject: 'Sedang mengerjakan {name} ({reciter})',
+	workingOnProjectWithoutReciter: 'Sedang mengerjakan {name}',
 	captioningStatus: 'Pembuatan takarir',
 	unableToStartSignIn: 'Tidak bisa memulai login Quran.com.',
 	authDataIncomplete: 'Data autentikasi belum lengkap.',

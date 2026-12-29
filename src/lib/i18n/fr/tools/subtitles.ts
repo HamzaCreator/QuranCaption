@@ -25,6 +25,7 @@ export default {
 	applyShift: 'Appliquer le décalage',
 	enterValidShiftAmount: 'Veuillez saisir un montant de décalage valide.',
 	subtitlesShifted: 'Sous-titres décalés de {amount} {unit} vers la {direction}{scope}.',
+	subtitlesShiftedScope: ' (à partir de {time}s)',
 	selectAyahRange: 'Sélectionner une plage de versets',
 	selectAyahRangeDescription: 'Ne conserver qu’une plage sélectionnée de versets du Coran',
 	ayahsAvailable: ' versets',

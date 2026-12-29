@@ -25,6 +25,7 @@ export default {
 	applyShift: 'Apply Shift',
 	enterValidShiftAmount: 'Please enter a valid shift amount.',
 	subtitlesShifted: 'Subtitles shifted by {amount} {unit} to the {direction}{scope}.',
+	subtitlesShiftedScope: ' (from {time}s onward)',
 	selectAyahRange: 'Select Ayah Range',
 	selectAyahRangeDescription: 'Keep only a selected range of Quran Ayahs',
 	ayahsAvailable: ' Ayahs',

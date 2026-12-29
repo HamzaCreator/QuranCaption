@@ -24,6 +24,7 @@ export default {
 	applyShift: 'Terapkan pergeseran',
 	enterValidShiftAmount: 'Masukkan jumlah pergeseran yang valid.',
 	subtitlesShifted: 'Takarir digeser {amount} {unit} ke arah {direction}{scope}.',
+	subtitlesShiftedScope: ' (mulai {time} dtk)',
 	selectAyahRange: 'Pilih Rentang Ayat',
 	selectAyahRangeDescription: 'Simpan hanya rentang ayat Al-Qur’an yang dipilih',
 	ayahsAvailable: ' ayat',

@@ -24,11 +24,12 @@ export default {
 	applyShift: 'تطبيق التحول',
 	enterValidShiftAmount: 'الرجاء إدخال مبلغ صالح للتحول.',
 	subtitlesShifted: 'تم نقل الترجمات بواسطة {amount} {unit} إلى {direction}{scope}.',
+	subtitlesShiftedScope: ' (بدءًا من {time} ث)',
 	selectAyahRange: 'حدد نطاق آية',
 	selectAyahRangeDescription: 'احتفظ فقط بمجموعة مختارة من آيات القرآن',
 	ayahsAvailable: 'آيات',
 	selectAyahRangeHint: 'اختر الآية الأولى والأخيرة للاحتفاظ بها.',
-	cropToAyahRange: 'المحاصيل إلى نطاق آية',
+	cropToAyahRange: 'اقتصاص إلى نطاق الآية',
 	cropToAyahRangeConfirm:
 		'سيتم اقتصاص الصوت والفيديو إلى {range}. سيتم حذف الترجمات وعناصر الجدول الزمني خارج نطاق الآية هذا. يكمل؟',
 	noQuranSubtitlesToCrop: 'لا توجد ترجمات للقرآن متاحة للاقتصاص.',

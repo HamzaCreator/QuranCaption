@@ -58,7 +58,7 @@ export function updateTimedOverlayRange(
 
 	if (field === 'startTime') {
 		const maximum = current.endTime - MIN_TIMED_OVERLAY_DURATION;
-		current.startTime = Math.min(maximum, Math.max(0, value));
+		current.startTime = Math.max(0, Math.min(maximum, value));
 	} else {
 		const minimum = current.startTime + MIN_TIMED_OVERLAY_DURATION;
 		current.endTime = Math.max(minimum, value);

@@ -32,7 +32,7 @@ export default {
 	reflectionAuthTitle: 'تواصل مع موقع القرآن الكريم',
 	reflectionAuthDescription: 'مطلوب حساب Quran.com فقط عند حفظ أو نشر تأملاتك.',
 	reflectionPermissionDescription:
-		'يحتاج شرح القرآن إلى إذن إضافي من موقع Quran.com للملاحظات وQuranReflect.',
+		'يحتاج Quran Caption إلى إذن إضافي من موقع Quran.com للملاحظات وQuranReflect.',
 	reflectionConnect: 'تواصل مع موقع القرآن الكريم',
 	reflectionSubmitting: 'جارٍ الحفظ…',
 	reflectionPrivateSuccess: 'تم الحفظ بشكل خاص في ملاحظاتك على موقع Quran.com.',
