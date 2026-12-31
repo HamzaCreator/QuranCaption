@@ -109,6 +109,7 @@ type Plane = (Point, Point, [f32; 3], [f32; 3], f32, [f32; 2], f32);
 /// Plans projetés avant application des matrices aux glyphes.
 pub(super) struct Projection {
     pub(super) frame: Option<Point>,
+    collision_y: f32,
     planes: Vec<Option<Plane>>,
     active: usize,
     cursor: f32,
@@ -332,7 +333,7 @@ impl Camera {
             if row.id == "arabic" || row.id.is_empty() {
                 return Some(scene);
             }
-            let ensemble = matches!(scene.variant, 21..=23) && scene.get("transition", 0.) != 1.;
+            let ensemble = scene.ensemble();
             let Some(mut reordered) = translation_groups(row, &ids, ensemble) else {
                 return Some(scene);
             };
@@ -371,6 +372,11 @@ impl Camera {
     /// Les fonds continus ne peuvent pas relier des mots placés sur des plans distincts.
     pub(super) fn by_word(&self) -> bool {
         !self.groups.is_empty()
+    }
+
+    /// Ces trajets assemblent les plans à leur emplacement dans la phrase complète.
+    pub(super) fn ensemble(&self) -> bool {
+        matches!(self.variant, 21..=23) && self.get("transition", 0.) != 1.
     }
 
     /// Index du panneau associé au fragment déjà façonné.
@@ -738,6 +744,7 @@ impl Camera {
         layout: &Layout,
         size: Point,
         band: Point,
+        collision_y: f32,
         tr: Color,
         out: &mut Vec<Instance>,
         start: usize,
@@ -805,7 +812,7 @@ impl Camera {
         let mut planes = vec![None; boxes.len()];
         let mut depths = vec![0.; boxes.len()];
         let spatial = self.variant >= 15 && mode != 1;
-        let ensemble = spatial && matches!(self.variant, 21..=23);
+        let ensemble = self.ensemble();
         // Cadrer la phrase assemblée une seule fois. Une contrainte par mot déforme
         // l'espacement et laisse sortir les deux extrémités lors d'un zoom.
         let frame = (ensemble && safe).then(|| {
@@ -1014,6 +1021,7 @@ impl Camera {
         out.truncate(start + visible);
         Projection {
             frame: None,
+            collision_y,
             planes,
             active,
             cursor,
@@ -1034,6 +1042,7 @@ impl Camera {
             active,
             tr,
             frame: layout,
+            collision_y,
             cursor,
         } = projection;
         let [cx, cy, _, _] = tr;
@@ -1132,7 +1141,7 @@ impl Camera {
                     bounds,
                     rect,
                     None,
-                    0.,
+                    collision_y,
                     None,
                     None,
                     1.,
@@ -1173,6 +1182,7 @@ fn camera_caption_spacing() {
             .insert("reverse".into(), if dir < 0. { 1. } else { 0. });
         let mut left = Projection {
             frame: None,
+            collision_y: 0.,
             planes: vec![Some((
                 [0.; 2],
                 [500., 0.],

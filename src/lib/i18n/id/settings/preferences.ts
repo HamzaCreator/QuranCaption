@@ -1,5 +1,32 @@
 export default {
 	preferences: {
+		localAi: 'AI lokal',
+		localWords: 'Pengaturan waktu kata otomatis',
+		localModelsHelp:
+			'Pilih model untuk setiap alat lokal. Model segmentasi dipilih secara terpisah di jendela segmentasi.',
+		previewCompatibility: 'Mode kompatibilitas pratinjau',
+		previewLight: 'Ringan (OpenGL ES)',
+		previewFull: 'Maksimal (OpenGL ES)',
+		previewCompatibilityHelp:
+			'Mode ringan menggunakan OpenGL ES untuk pratinjau berikutnya. Mode maksimal juga menggunakan perenderan perangkat lunak untuk antarmuka sehingga bisa lebih lambat. Ekspor tidak berubah.',
+		previewLightNotice:
+			'Setelah aplikasi terhenti saat pratinjau, Quran Caption mengaktifkan mode kompatibilitas ringan (OpenGL ES). Anda bisa mengubahnya di Pengaturan.',
+		previewFullNotice:
+			'Setelah aplikasi terhenti saat pratinjau, Quran Caption mengaktifkan mode kompatibilitas maksimal. Antarmuka mungkin lebih lambat. Anda bisa mengubah mode ini di Pengaturan.',
+		previewModeError: 'Mode pratinjau tidak dapat diubah. Silakan coba lagi.',
+		crashTitle: 'Quran Caption berhenti tiba-tiba',
+		crashHelp: 'Laporan Anda membantu kami menemukan penyebabnya dan meningkatkan Quran Caption.',
+		crashReport: 'Laporan kerusakan',
+		crashPrivacy:
+			'Laporan berisi detail teknis. Lampiran juga dapat berisi lokasi file atau cuplikan teks.',
+		crashAttach: 'Lampirkan file diagnostik',
+		crashSummary: 'Laporan berisi detail teknis.',
+		crashAuto: 'Kirim laporan kerusakan berikutnya secara otomatis',
+		crashSend: 'Kirim laporan',
+		crashSkip: 'Jangan kirim',
+		crashSending: 'Mengirim…',
+		crashError: 'Gagal mengirim laporan. Coba lagi atau pilih Jangan kirim untuk menghapusnya.',
+		crashSettings: 'Dapat diubah di Pengaturan → Laporkan bug.',
 		renderer: 'Mesin render',
 		rendererAuto: 'Otomatis (disarankan)',
 		rendererCpu: 'CPU (kompatibilitas)',

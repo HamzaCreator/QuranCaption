@@ -1,5 +1,10 @@
 export default {
 	recitationAI: {
+		classicEngine: 'Aligneur local classique',
+		letterEngine: 'Aligneur local à jour',
+		useClassic: 'Après la mise à jour, vous ne pourrez plus revenir à l’aligneur classique.',
+		useLetters: 'Mettre à jour l’aligneur local',
+		switchFailed: 'La mise à jour a échoué. L’aligneur classique reste disponible.',
 		config: 'Configuration',
 		analysis: 'Analyse',
 		summary: 'Bilan',

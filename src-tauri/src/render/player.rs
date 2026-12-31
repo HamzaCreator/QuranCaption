@@ -81,7 +81,9 @@ impl Playback {
             let clip = &media.audios[*i];
             sound.set_gains(clip.gains(time - clip.start))?;
         }
-        for (_, sound) in &self.audio[running..] {
+        // Une reprise Android relance aussi les sessions conservées à la pause.
+        let resume = cfg!(target_os = "android") && self.started.is_none();
+        for (_, sound) in &self.audio[if resume { 0 } else { running }..] {
             sound.play(true)?;
         }
         if running == 0 && !self.audio.is_empty() {
@@ -129,9 +131,14 @@ pub fn run(
     let mut gpu = gpu::Gpu::with_renderer(Some(window), &view, renderer)?;
     #[cfg(target_os = "android")]
     let mut gpu = platform::display(window, &view, renderer)?;
+    #[cfg(target_os = "android")]
+    let surface = platform::PreviewGuard(gpu.target.clone());
     status.lock().unwrap().software = gpu.software;
     log::info!("preview ready: {} in {:?}", gpu.name, opened.elapsed());
+    #[cfg(target_os = "macos")]
+    let mut trace_first_frame = true;
     let mut preparing = None;
+    let mut pending_scrub = None;
     let mut quality = 0;
     let mut slow = 0u8;
     let mut wake_ms = 5;
@@ -152,7 +159,7 @@ pub fn run(
         let hovering = hovering && gpu.target.lock().unwrap().is_some();
         let was_playing = playing;
         let mut restyle = false;
-        let mut scrub_done = None;
+        let mut scrub_done = pending_scrub.take();
         match rx.recv_timeout(Duration::from_millis(if dirty {
             4
         } else if playing {
@@ -162,14 +169,19 @@ pub fn run(
         } else {
             250
         })) {
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                #[cfg(target_os = "android")]
+                drop(surface);
+                gpu.recycle(renderer);
+                return Ok(());
+            }
             Err(mpsc::RecvTimeoutError::Timeout) if !playing && !dirty && !hovering => continue,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Ok(r) => {
                 if let Some(received) = r.received {
                     // Keep only the newest pointer position in the WebView while decoding.
                     if r.scrub {
-                        scrub_done = Some(received);
+                        scrub_done = Some((received, Instant::now()));
                     } else {
                         let _ = received.try_send(());
                     }
@@ -184,7 +196,7 @@ pub fn run(
                 }
                 if let Some(v) = r.view {
                     if v.size != view.size {
-                        gpu.resize(v.size)
+                        gpu.resize(v.size)?;
                     }
                     #[cfg(target_os = "android")]
                     platform::bind(&gpu, v.size)?;
@@ -213,7 +225,7 @@ pub fn run(
                             state.preparing = None;
                             state.error = e;
                             preparing = None;
-                            if let Some(done) = scrub_done.take() {
+                            if let Some((done, _)) = scrub_done.take() {
                                 let _ = done.try_send(());
                             }
                             continue;
@@ -241,7 +253,7 @@ pub fn run(
                         st.playing = false;
                         st.preparing = None;
                         preparing = None;
-                        if let Some(done) = scrub_done.take() {
+                        if let Some((done, _)) = scrub_done.take() {
                             let _ = done.try_send(());
                         }
                         continue;
@@ -298,7 +310,13 @@ pub fn run(
                             if playing {
                                 p.base = p.time(media, speed);
                                 p.started = None;
+                                #[cfg(desktop)]
                                 p.audio.clear();
+                                // Un saut ou un changement de source libère toujours ces sessions.
+                                #[cfg(target_os = "android")]
+                                for (_, sound) in &p.audio {
+                                    sound.play(false)?;
+                                }
                             } else if p.base >= playback_duration - 0.001 {
                                 p.seek(0.)
                             }
@@ -324,7 +342,7 @@ pub fn run(
         }
         let Some(media) = &sources else {
             dirty = false;
-            if let Some(done) = scrub_done {
+            if let Some((done, _)) = scrub_done {
                 let _ = done.try_send(());
             }
             continue;
@@ -345,10 +363,13 @@ pub fn run(
                 s.time = now;
             }
             dirty = false;
-            if let Some(done) = scrub_done {
+            if let Some((done, _)) = scrub_done {
                 let _ = done.try_send(());
             }
             continue;
+        }
+        if dirty && p.layers.resize_video(&view, quality) {
+            p.frame = None;
         }
         let sampled = Instant::now();
         if now >= end {
@@ -421,6 +442,8 @@ pub fn run(
                     sample_us as f64 / 1000.,
                     #[cfg(target_os = "linux")]
                     reduced,
+                    #[cfg(target_os = "macos")]
+                    std::mem::take(&mut trace_first_frame),
                 )?;
                 // Trois dépassements consécutifs évitent de réagir à la seule initialisation.
                 // Garder ensuite la définition réduite jusqu'à la pause évite les oscillations.
@@ -501,9 +524,14 @@ pub fn run(
         }
         s.playing = playing;
         s.time = now;
-        // Même si FFmpeg attend la trame, laisser la prochaine commande interrompre le saut.
-        if let Some(done) = scrub_done {
-            let _ = done.try_send(());
+        // Laisser le décodeur présenter une image avant le prochain saut.
+        // Borner l’attente pour qu’un fichier lent ne bloque pas les commandes de la WebView.
+        if let Some((done, since)) = scrub_done {
+            if p.pending_sample.is_some() && since.elapsed() < Duration::from_millis(140) {
+                pending_scrub = Some((done, since));
+            } else {
+                let _ = done.try_send(());
+            }
         }
     }
 }

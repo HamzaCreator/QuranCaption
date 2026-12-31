@@ -33,10 +33,11 @@
 	import { supportsLocalSegmentation } from '$lib/services/segmentation/local-word-timing';
 	import { localTimingLabels } from '$lib/i18n/localTiming';
 	import { recitationPlan } from '$lib/services/segmentation/audio';
-	import type {
-		LocalSegmentationStatus,
-		SegmentationDraft,
-		SubtitleApplicationMode
+	import {
+		localModels,
+		type LocalSegmentationStatus,
+		type SegmentationDraft,
+		type SubtitleApplicationMode
 	} from '$lib/services/segmentation/types';
 	import { startReview } from '../guidedReview';
 
@@ -51,6 +52,8 @@
 	let trackId = $state<number>();
 	let mode = $state(saved.mode);
 	let model = $state(saved.cloudModel);
+	let localModel = $state(saved.localModel ?? 'QuranReciteToText');
+	const tilawa = $derived(localModel === 'Tilawa');
 	let device = $state(saved.device);
 	let cloudReading = $state(segmentationReading(project));
 	let application = $state<SubtitleApplicationMode>('replace');
@@ -240,14 +243,18 @@
 		error = '';
 		diagnostic = '';
 		warning = '';
-		stage = importing ? 'reviewing' : mode === 'api' ? 'checking' : 'preparing';
+		stage = importing ? 'import' : mode === 'api' ? 'checking' : 'preparing';
 		elapsed = 0;
 		percent = undefined;
 		started = performance.now();
 		trace = [];
 		recordStage();
 		const context = [
-			importing ? 'JSON' : mode === 'api' ? 'Cloud / ' + model + ' / ' + device : 'Local / QRTT',
+			importing
+				? 'JSON'
+				: mode === 'api'
+					? 'Cloud / ' + model + ' / ' + device
+					: 'Local / ' + localModel,
 			reading + ' / ' + application,
 			'Audio: ' + duration.toFixed(2) + 's / clips: ' + mix.length,
 			'Padding (ms): ' + left + ' / ' + right
@@ -257,7 +264,7 @@
 		});
 		let outcome: 'completed' | 'canceled' | 'failed' | 'partial' = 'canceled';
 		let diagnostics: string[] = [];
-		let failureFields;
+		let resultFields;
 		const timer = setInterval(() => elapsed++, 1000);
 		try {
 			if (!(await task.nativeSlot())) return;
@@ -278,6 +285,7 @@
 			if (!importing) {
 				Object.assign(saved, {
 					mode,
+					localModel,
 					cloudModel: model,
 					device,
 					riwayah: reading,
@@ -287,11 +295,12 @@
 				void Settings.save();
 			}
 			const result = importing
-				? await runAutoSegmentationFromImportedJson(project, json, options)
+				? await runAutoSegmentationFromImportedJson(project, json, { ...options, onApplying })
 				: await runAutoSegmentation(
 						project,
 						{
 							...options,
+							localModel,
 							cloudModel: model,
 							device,
 							riwayah: reading,
@@ -309,10 +318,23 @@
 			if (result && result.status !== 'cancelled') diagnostics = result.diagnostics ?? [];
 			if (result?.status === 'failed') outcome = 'failed';
 			if (result?.status === 'completed') {
-				outcome = verify || diagnostics.length ? 'partial' : 'completed';
+				// Ouvrir la vérification ne change pas la qualité du résultat.
+				outcome = diagnostics.length ? 'partial' : 'completed';
+				const cause = diagnostics.includes('segment_error') ? 'segment_error' : diagnostics[0];
+				const cloudError = workflow.mode === 'cloud' && cause === 'segment_error';
+				resultFields = {
+					completed_count: result.segmentsApplied,
+					failed_count: draft?.rejected.length ?? 0,
+					needs_review_count: issues.length,
+					diagnostic_code: cause,
+					diagnostic_step: cause ? (cloudError ? 'response' : 'apply') : undefined,
+					provider: cloudError ? 'hugging_face' : undefined
+				};
 				for (const code of diagnostics) {
-					AnalyticsService.diagnose('segmentation', 'apply', undefined, {
+					const fromCloud = cloudError && code === 'segment_error';
+					AnalyticsService.diagnose('segmentation', fromCloud ? 'response' : 'apply', undefined, {
 						...workflow,
+						provider: fromCloud ? 'hugging_face' : undefined,
 						outcome,
 						code
 					});
@@ -342,7 +364,13 @@
 				const detail = segmentationDiagnostic(error || $LL.editor.segmentationFailed());
 				if (mode === 'api' && !importing && stage !== 'reviewing')
 					failure = cloudSegmentationFailure(detail);
-				const provider = failure ? 'hugging_face' : workflow.mode === 'local' ? 'qrtt' : undefined;
+				const cloudError = workflow.mode === 'cloud' && diagnostics[0] === 'segment_error';
+				const provider =
+					failure || cloudError
+						? 'hugging_face'
+						: workflow.mode === 'local' && !tilawa
+							? 'qrtt'
+							: undefined;
 				const report = { ...workflow, outcome, provider, httpStatus: failure?.status };
 				const reason =
 					failure?.reason === 'service'
@@ -351,13 +379,18 @@
 							? 'rate_limit'
 							: undefined;
 				for (const code of diagnostics.length ? diagnostics : [reason]) {
-					AnalyticsService.diagnose('segmentation', phase, detail, { ...report, code });
+					AnalyticsService.diagnose(
+						'segmentation',
+						workflow.mode === 'cloud' && code === 'segment_error' ? 'response' : phase,
+						detail,
+						{ ...report, code }
+					);
 				}
 				// Le diagnostic est dédupliqué. Garder la cause sur chaque échec, sans texte libre.
 				const cause = classifyFailure(detail, { ...report, code: diagnostics[0] ?? reason });
-				failureFields = {
+				resultFields = {
 					provider,
-					diagnostic_step: phase,
+					diagnostic_step: cloudError ? 'response' : phase,
 					diagnostic_code: cause?.diagnostic_code,
 					http_status: cause?.http_status,
 					os_code: cause?.os_code
@@ -384,7 +417,7 @@
 			AnalyticsService.trackSegmentationUsage(
 				workflow,
 				task.error && outcome !== 'canceled' ? 'failed' : outcome,
-				failureFields
+				resultFields
 			);
 		}
 	}
@@ -463,7 +496,9 @@
 			{/if}
 			{#each draft.rejected as rejected, i (i)}<p class="text-yellow-400">
 					{copy.rejected()}
-					{new Duration((rejected.time_from ?? 0) * 1000).getFormattedTime(false)}
+					{rejected.time_from == null
+						? '#' + (rejected.segment ?? i + 1)
+						: new Duration(rejected.time_from * 1000).getFormattedTime(false)}
 					{rejected.error ?? ''}
 				</p>{/each}
 			{#if draft.warning}<p role="status">{draft.warning}</p>{/if}
@@ -490,7 +525,7 @@
 				</div>
 				<div class="flex items-center justify-between gap-3 text-secondary">
 					<p>
-						{importing ? 'JSON' : mode === 'api' ? 'QUD Technologies' : 'QuranReciteToText'}
+						{importing ? 'JSON' : mode === 'api' ? 'QUD Technologies' : localModel}
 						{#if reading}
 							· {PROJECT_RIWAYAH[reading]}{/if}
 					</p>
@@ -519,7 +554,7 @@
 				</div>
 			</div>
 			{#if localSupported && reading === 'hafs'}
-				{#await invoke<LocalSegmentationStatus>('recitation_engine_status').catch(() => null) then status}
+				{#await invoke<LocalSegmentationStatus>(tilawa ? 'tilawa_status' : 'recitation_engine_status').catch(() => null) then status}
 					{#if status && !['platform', 'architecture', 'module', 'invalid'].includes(status.state)}
 						<button
 							class="card local-option flex items-center gap-3"
@@ -592,7 +627,7 @@
 						><span class="flex items-center gap-1.5"
 							><span aria-hidden="true" class="material-icons text-teal-400">devices</span
 							>{copy.local()}</span
-						><small>QuranReciteToText</small></button
+						><small>{localModel}</small></button
 					>
 				</div>
 				{#if mode === 'api'}
@@ -663,13 +698,24 @@
 						>
 					</small>
 				{:else}
-					{#if localSupported}<LocalEngineStatus bind:ready />{:else}<p class="text-yellow-300">
+					<div class="picker">
+						<Select
+							label={$LL.editor.selectModel()}
+							class="w-full"
+							bind:value={localModel}
+							options={localModels}
+						/>
+					</div>
+					{#if localSupported}{#key localModel}<LocalEngineStatus
+								{tilawa}
+								bind:ready
+							/>{/key}{:else}<p class="text-yellow-300">
 							{$localTimingLabels.localTimingReading()}
 						</p>{/if}
-					<p class="privacy">{copy.private()} {copy.notice()}</p>
+					<p class="privacy">{copy.private()} {tilawa ? '' : copy.notice()}</p>
 					<small class={mobile ? 'repositories' : 'flex! flex-wrap items-center gap-x-2'}>
 						<span>GitHub</span>
-						{#each ['Iam-Muslim/QuranReciteToText', 'hussein12347/qrtt-rust'] as repo (repo)}
+						{#each tilawa ? ['yazinsai/tilawa'] : ['Iam-Muslim/QuranReciteToText', 'hussein12347/qrtt-rust'] as repo (repo)}
 							<button
 								type="button"
 								class="text-accent-primary hover:underline"

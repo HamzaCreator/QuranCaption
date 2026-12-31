@@ -1,5 +1,34 @@
 export default {
 	preferences: {
+		localAi: 'IA locale',
+		localWords: 'Minutage automatique des mots',
+		localModelsHelp:
+			'Choisis un modèle pour chaque outil local. Le modèle de segmentation se choisit séparément dans la fenêtre de segmentation.',
+		previewCompatibility: 'Mode de compatibilité de l’aperçu',
+		previewLight: 'Léger (OpenGL ES)',
+		previewFull: 'Maximal (OpenGL ES)',
+		previewCompatibilityHelp:
+			'Le mode léger utilise OpenGL ES au prochain aperçu. Le mode maximal utilise aussi le rendu logiciel pour l’interface, ce qui peut la ralentir. Les exports restent inchangés.',
+		previewLightNotice:
+			'Après un plantage pendant l’aperçu, Quran Caption a activé le mode de compatibilité léger (OpenGL ES). Vous pouvez le modifier dans les paramètres.',
+		previewFullNotice:
+			'Après un plantage pendant l’aperçu, Quran Caption a activé le mode de compatibilité maximal. L’interface peut être plus lente. Vous pouvez changer ce mode dans les paramètres.',
+		previewModeError: 'Impossible de modifier le mode de l’aperçu. Réessayez.',
+		crashTitle: 'Quran Caption s’est arrêté de façon inattendue',
+		crashHelp:
+			'Votre rapport nous aide à trouver la cause du problème et à améliorer Quran Caption.',
+		crashReport: 'Rapport de plantage',
+		crashPrivacy:
+			'Le rapport contient des détails techniques. La pièce jointe peut aussi contenir des chemins de fichiers ou des extraits de texte.',
+		crashAttach: 'Joindre le fichier de diagnostic',
+		crashSummary: 'Le rapport contient des détails techniques.',
+		crashAuto: 'Envoyer automatiquement les prochains rapports de plantage',
+		crashSend: 'Envoyer le rapport',
+		crashSkip: 'Ne pas envoyer',
+		crashSending: 'Envoi en cours…',
+		crashError:
+			'Échec de l’envoi. Réessayez ou choisissez « Ne pas envoyer » pour supprimer le rapport.',
+		crashSettings: 'Modifiable dans Paramètres → Signaler un bug.',
 		renderer: 'Moteur de rendu',
 		rendererAuto: 'Automatique (recommandé)',
 		rendererCpu: 'CPU (compatibilité)',

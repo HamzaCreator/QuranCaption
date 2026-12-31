@@ -1,6 +1,7 @@
 import { AnalyticsService } from '$lib/services/app/AnalyticsService';
 import Settings from '$lib/classes/settings/Settings.svelte';
 import { promptSession, beginQueue } from '$lib/services/app/promptSession.svelte';
+import { exportSplits, shareSplits } from '../translations/communitySplits';
 import { youtubePassages } from './youtubeMetadata';
 import { outputDimensions, retainedRanges, promotionDuration } from './exportRanges';
 import { durationMs, toSeconds } from '$lib/core/time';
@@ -8,9 +9,9 @@ import { isAndroid, isIOS } from '$lib/platform/capabilities';
 import { SubtitleClip } from '$lib/classes/timeline/clips/Clip.svelte';
 import { VerseRange } from '$lib/classes/quran/VerseRange.svelte';
 import { type Project } from '$lib/classes/project/Project';
-import { exists, writeTextFile } from '@tauri-apps/plugin-fs';
+import { exists, mkdir, writeTextFile } from '@tauri-apps/plugin-fs';
 import { v4Path } from '$lib/platform/appData';
-import { documentDir, join } from '@tauri-apps/api/path';
+import { documentDir, isAbsolute, join } from '@tauri-apps/api/path';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { openPath } from '@tauri-apps/plugin-opener';
@@ -74,6 +75,8 @@ export interface AddExportOptions {
 	preferences?: Exportation['preferences'];
 }
 
+// La copie d’export reste locale et les contributions ne sont jamais sérialisées dans l’historique.
+const contributions = new WeakMap<Exportation, ReturnType<typeof exportSplits>>();
 let indexErrorVisible = false;
 
 /**
@@ -122,7 +125,7 @@ export default class ExportService {
 	constructor() {}
 
 	/**
-	 * Charge un projet (utiliser par la fenêtre d'export)
+	 * Charge la révision figée du projet à exporter.
 	 * @param exportId L'ID d'exportation (qui est aussi l'ID du projet)
 	 * @returns Le projet
 	 */
@@ -149,7 +152,12 @@ export default class ExportService {
 	static async getExportFolder(): Promise<string> {
 		if (isIOS) return join(await documentDir(), 'exports');
 		if (!isAndroid && globalState.settings?.persistentUiState.videoExportFolder) {
-			return globalState.settings.persistentUiState.videoExportFolder;
+			const folder = globalState.settings.persistentUiState.videoExportFolder;
+			const destination = (await isAbsolute(folder))
+				? folder
+				: await join(await v4Path(this.exportFolder), folder);
+			if (!(await exists(destination))) await mkdir(destination, { recursive: true });
+			return destination;
 		}
 
 		return v4Path(this.exportFolder);
@@ -292,6 +300,19 @@ export default class ExportService {
 		exportation.audioKbps = video ? project.projectEditorState.export.audioKbps : 0;
 		exportation.allowOverwrite = options.allowOverwrite ?? false;
 		exportation.preferences = options.preferences;
+		if (
+			video &&
+			project.kind === 'recitation' &&
+			options.preferences?.shareTranslationSplits !== false &&
+			globalState.settings?.exportSettings.shareTranslationSplits !== false
+		) {
+			try {
+				const items = exportSplits(project, intervals);
+				if (items.length) contributions.set(exportation, items);
+			} catch {
+				// Un ancien projet incomplet doit rester exportable.
+			}
+		}
 		try {
 			await this.saveExports(exportation);
 		} catch (error) {
@@ -409,7 +430,7 @@ export default class ExportService {
 		}
 
 		// Seule la fenêtre initiale correspond à un vrai redémarrage du processus.
-		if (isAndroid ? window.parent !== window : getCurrentWindow().label !== 'main') {
+		if (!isAndroid && getCurrentWindow().label !== 'main') {
 			for (const job of globalState.exportations) if (job.isOnGoing()) this.foreignJobs.add(job);
 			return;
 		}
@@ -468,17 +489,9 @@ export default class ExportService {
 		}, 750);
 	}
 
-	/** Abonne le propriétaire avant tout lancement et défait un abonnement partiel.
-	 * @returns {Promise<void>} Les deux événements sont prêts.
-	 */
+	/** @returns {Promise<void>} Abonnement aux journaux du moteur natif. */
 	static async setupListener(): Promise<void> {
-		const stop = await listen('export-progress-main', exportProgress);
-		try {
-			await listen('export-log-main', exportLog);
-		} catch (error) {
-			stop();
-			throw error;
-		}
+		await listen('export-log-main', exportLog);
 	}
 
 	/**
@@ -545,20 +558,42 @@ export default class ExportService {
 }
 
 /**
- * Transmet une ligne de log au tampon d'écriture des fichiers.
- * @param {TauriEvent<ExportLogPayload>} event Evenement de log recu depuis une fenetre d'export.
+ * Sépare les incidents natifs des lignes destinées au fichier de log.
+ * @param {TauriEvent<ExportLogPayload | ExportIncident>} event Journal reçu du moteur d'export.
  * @returns {void}
  */
-function exportLog(event: TauriEvent<ExportLogPayload>): void {
-	ExportService.bufferExportLog(event.payload);
-}
-
-function exportProgress(event: TauriEvent<ExportProgress>): void {
-	applyExportProgress(event.payload);
+function exportLog({ payload }: TauriEvent<ExportLogPayload | ExportIncident>): void {
+	if (!('incident' in payload)) return ExportService.bufferExportLog(payload);
+	const job = ExportService.findExportById(Number(payload.exportId));
+	if (!job || job.exportKind !== ExportKind.Video) return;
+	const { incident, reason, attempt, progressPermille, stallMs } = payload;
+	const context = { workflowId: job.analyticsWorkflowId, attempt };
+	const codec = job.outputCodec;
+	if (incident === 'encoder_stall' && Number.isInteger(stallMs) && stallMs >= 5000) {
+		AnalyticsService.diagnose('video_export', 'encode', null, {
+			...context,
+			code: incident,
+			exportIncident: { codec, duration_ms: stallMs }
+		});
+	} else if (incident === 'export_retry' && reason) {
+		const exportIncident = { codec, reason, progress_permille: progressPermille };
+		if (reason !== 'gpu') {
+			AnalyticsService.diagnose('video_export', 'encode', null, {
+				...context,
+				code: 'encoder_fallback',
+				exportIncident: { ...exportIncident, encoder: 'software' }
+			});
+		}
+		AnalyticsService.diagnose('video_export', reason === 'gpu' ? 'render' : 'encode', null, {
+			...context,
+			code: incident,
+			exportIncident
+		});
+	}
 }
 
 /**
- * Applique la progression reçue de la fenêtre desktop ou du coordinateur Android.
+ * Applique la progression du coordinateur au moniteur local.
  * @param {ExportProgress} data État du rendu natif.
  * @returns {void}
  */
@@ -605,6 +640,8 @@ export function applyExportProgress(data: ExportProgress): void {
 		) {
 			exportation.currentBatchSize = null;
 		}
+		if (data.currentState === ExportState.Error || data.currentState === ExportState.Canceled)
+			contributions.delete(exportation);
 		if (data.currentState === ExportState.Exported) {
 			const startMs = parseIsoDateMs(exportation.renderStartedAt || exportation.date);
 			if (startMs !== null) {
@@ -615,6 +652,10 @@ export function applyExportProgress(data: ExportProgress): void {
 			}
 
 			if (exportation.exportKind === ExportKind.Video) {
+				const items = contributions.get(exportation);
+				contributions.delete(exportation);
+				if (items && globalState.settings?.exportSettings.shareTranslationSplits !== false)
+					void shareSplits(items).catch(() => {});
 				promptSession.success = true;
 				if (globalState.settings) {
 					const ui = globalState.settings.persistentUiState;
@@ -694,3 +735,12 @@ export interface ExportProgress {
 export interface ExportLogPayload extends ExportLogEntry {
 	exportId: number | string;
 }
+
+type ExportIncident = {
+	exportId: string;
+	incident: 'encoder_stall' | 'export_retry';
+	attempt: number;
+	reason: 'timeout' | 'broken_pipe' | 'codec' | 'gpu' | null;
+	progressPermille: number;
+	stallMs: number;
+};

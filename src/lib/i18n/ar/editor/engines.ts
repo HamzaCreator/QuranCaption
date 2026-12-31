@@ -1,5 +1,10 @@
 export default {
 	recitationAI: {
+		classicEngine: 'المحاذي المحلي التقليدي',
+		letterEngine: 'المحاذي المحلي محدّث',
+		useClassic: 'لن تتمكن من العودة إلى المحاذي التقليدي بعد التحديث.',
+		useLetters: 'تحديث المحاذي المحلي',
+		switchFailed: 'تعذّر التحديث. لا يزال بإمكانك استخدام المحاذي التقليدي.',
 		config: 'الإعداد',
 		analysis: 'التحليل',
 		summary: 'النتيجة',

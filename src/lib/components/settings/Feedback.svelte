@@ -19,7 +19,8 @@
 	import { getCurrentWebview } from '@tauri-apps/api/webview';
 	import { isTauri } from '@tauri-apps/api/core';
 	import { open } from '@tauri-apps/plugin-dialog';
-	import { capabilities } from '$lib/platform/capabilities';
+	import { capabilities, isIOS } from '$lib/platform/capabilities';
+	import { automaticReports, automaticAttachments } from '../modals/CrashReport.svelte';
 	import { onMount, tick } from 'svelte';
 	let {
 		type,
@@ -34,6 +35,12 @@
 	} = $props();
 	let title = $state<HTMLInputElement>();
 	let picker = $state<HTMLInputElement>();
+	const homeProject = $derived(
+		type === 'bug' && !owner && globalState.currentPage === 'home'
+			? globalState.lastOpenedProject
+			: undefined
+	);
+	const attached = $derived(owner?.detail ?? homeProject);
 	const fields = $derived(
 		type === 'bug'
 			? (['title', 'observed', 'expected', 'steps'] as const)
@@ -99,7 +106,8 @@
 			source,
 			owner,
 			() => globalState.currentProject,
-			globalState.settings
+			globalState.settings,
+			homeProject?.id
 		);
 		if (!draft.sent) {
 			await tick();
@@ -154,6 +162,20 @@
 					>{/if}
 			{:else}<p>ⓘ {type === 'idea' ? $t.ideaHelp() : $t.bugHelp()}</p>{/if}
 			{#if type === 'bug'}
+				{#if !isIOS && isTauri()}
+					<div class="note" data-setting="automatic-crashes">
+						<label
+							><input type="checkbox" bind:checked={$automaticReports} /> {$t.crashAuto()}</label
+						>
+						<p>{$t.crashPrivacy()}</p>
+						{#if $automaticReports}
+							<label
+								><input type="checkbox" bind:checked={$automaticAttachments} />
+								{$t.crashAttach()}</label
+							>
+						{/if}
+					</div>
+				{/if}
 				<details class="note" data-setting="render-log">
 					<summary class="cursor-pointer font-semibold">{$t.renderLog()}</summary>
 					{#if $renderDiagnostics}
@@ -203,9 +225,9 @@
 			{/each}
 			{#if type === 'bug'}
 				<div class="note">
-					{#if owner}<input type="checkbox" checked disabled /> <b>{$t.include()}</b>
+					{#if attached}<input type="checkbox" checked disabled /> <b>{$t.include()}</b>
 						<p>{$t.notice()}</p>
-						<code>{owner.detail.name}.json</code>{:else}{$t.noProject()}{/if}
+						<code>{attached.name}.json</code>{:else}{$t.noProject()}{/if}
 				</div>
 				<div
 					class="drop"
@@ -311,6 +333,12 @@
 	}
 	.note {
 		background: color-mix(in srgb, var(--accent-primary) 8%, transparent);
+	}
+	.note label {
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: center;
+		gap: 8px;
+		cursor: pointer;
 	}
 	.note p,
 	.drop p {

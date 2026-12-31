@@ -35,7 +35,7 @@ export class ToolTask {
 	options!: Options;
 	active = $state(false);
 	minimized = $state(false);
-	pill?: HTMLElement;
+	pill = $state<HTMLElement>();
 	private motion?: Animation;
 	stopped = $state(false);
 	waiting = $state(false);
@@ -143,8 +143,8 @@ export class ToolTask {
 			if (!this.minimized || !host.isConnected) return;
 			const motion = this.animate(false);
 			if (motion)
-				motion.onfinish = () => {
-					if (this.minimized) host.remove();
+				motion.oncancel = motion.onfinish = () => {
+					if (this.minimized && this.motion === motion) host.remove();
 				};
 			else host.remove();
 		});

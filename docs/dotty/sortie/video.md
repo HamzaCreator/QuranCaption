@@ -12,7 +12,8 @@ and listen to both joins. A saved project remains editable; the rendered file is
    phrase. For example, start at Basmala and end at Amin to include both. With **By time**, enter
    start and end or use the cursor controls. **Reset** clears the range choice.
 2. In **By time**, use **Add skip range** to omit a section inside the selection. Compare the marked
-   time with **Output**. If nothing remains, remove or shorten a skip.
+   time with **Output**. To restore a section, right-click its hatched area and choose **Remove
+   skip**.
 3. Choose **Play selection**. Check starts, ends and every join. **Fit all** changes the timeline
    view. It does not change the video dimensions.
 
@@ -34,7 +35,7 @@ For a talk with speech subtitles, choose **By meaning → Suggest excerpts** to 
 assistant**. Choose an AI connection method, set **Maximum excerpt duration (seconds)** and
 optionally describe the subject you want. The assistant looks for excerpts with enough context to
 stand alone. Read the suggestions and choose **Use these suggestions** to add them to the range
-list.
+list. Leave **File Name** empty to use each speech excerpt's title as its filename.
 
 Select a range to preview it. With a single recitation range selected, use the verse slider below
 the cards to adjust the first or last verse. Use Ctrl/Cmd-click or tap the cards on a compact screen
@@ -48,12 +49,10 @@ parts of each verse together. Repeated recitations get separate files. For **Bas
 individual parts of a verse, choose **Export one video per subtitle** instead. This option also
 works for speech. Each video includes its translations.
 
-Choosing one switch turns the other off. Turn both off to return to the usual export. Check the file
-count in **Export summary** before exporting. The selection limits each clip, skipped sections are
-removed and empty files are omitted. The queue numbers the files in playback order.
+Turn both options off to export a single video. Check the file count in **Export summary**. Only the
+selected range is exported. Skipped sections and empty files are omitted.
 
-On the timeline, each dashed blue line marks the start of the next file. Orange stripes show skipped
-time within the selection. Time outside the blue handles is dimmed.
+Dashed lines mark file boundaries and orange stripes mark skipped sections.
 
 ### Choose picture quality
 
@@ -79,10 +78,13 @@ A random background folder can supply a still or looping video in place of video
 export. Check directly contained files first. For an overlay with transparency see the formats
 guide. The optional **Quran Caption card** adds a three-second card at the start or end.
 
-Enter **File Name** without an extension or leave it empty to use your default. Check **Save to**.
-If a file already exists choose **Keep both** to preserve it. Use **Review** to check low-confidence
-passages, missing words and translation alerts. Choose **Export anyway without reviewing** only
-after you have checked which warnings will remain. Choose **Export Video** when ready.
+Enter **File Name** without an extension or leave it empty to use your default. In **Save to**, pick
+a shortcut, use **Choose another folder…**, or type a folder name. A new folder is created on export
+under Quran Caption / exports on desktop or Download on Android. On desktop you can also paste a
+full path. Clear the field to restore the default destination. If a file already exists choose
+**Keep both** to preserve it. Use **Review** to check low-confidence passages, missing words and
+translation alerts. Choose **Export anyway without reviewing** only after you have checked which
+warnings will remain. Choose **Export Video** when ready.
 
 ## Further reading
 

@@ -73,6 +73,7 @@ import {
 	updateAnimation,
 	applyCombination,
 	combinationName,
+	cumulativeReading,
 	cameraCombinations,
 	orientCombination,
 	combinationPatch,
@@ -117,7 +118,7 @@ it('names slides by their direction of travel for existing entry and exit varian
 });
 
 it.each(locales)(
-	'resolves all 217 labels, both directions and all combinations in %s',
+	'resolves all 218 labels, both directions and all combinations in %s',
 	(locale) => {
 		loadLocale(locale);
 		setLocale(locale);
@@ -133,7 +134,7 @@ it.each(locales)(
 				if (family !== 1) count++;
 			}
 		}
-		expect(count).toBe(217);
+		expect(count).toBe(218);
 		for (const index of combinations.keys()) expect(combinationName(index).trim()).toBeTruthy();
 	}
 );
@@ -208,6 +209,29 @@ it.each(['QPC1', 'QPC2'])('keeps %s except on words with an active madd', (font)
 		lookup.mockRestore();
 		parts.mockRestore();
 	}
+});
+
+it('uses the timed alif after a silent candidate and preserves the phoneme fallback', () => {
+	const source = { word: 'بَاـبَاب', location: '1:1:1', start: 0, end: 3 };
+	expect(maddIntervals({ ...source, vowels: [['ا', 1, 2, 6]] }, 0, 0, 3000)).toEqual([
+		{ word: 0, letter: 3, start: 1000, end: 2000 }
+	]);
+	expect(maddIntervals({ ...source, vowels: [['ا', 1, 2, 50]] }, 0, 0, 3000)[0].letter).toBe(1);
+});
+
+it('distinguishes a timed long ya from a glide with sukun', () => {
+	const source = { location: '67:27:4', word: 'سِيٓـَٔتْ', start: 0, end: 2 };
+	expect(maddIntervals({ ...source, vowels: [['ۦ', 0.1, 1.8, 2]] }, 0, 0, 2000)).toEqual([
+		{ word: 0, letter: 2, start: 100, end: 1800 }
+	]);
+	expect(
+		maddIntervals(
+			{ ...source, location: '66:11:14', word: 'بَيْتًۭا', vowels: [['ۦ', 0.1, 0.34, 2]] },
+			0,
+			0,
+			2000
+		)
+	).toEqual([]);
 });
 
 it('matches both vowels of 1:7:9 and clips them to the subtitle', () => {
@@ -299,6 +323,13 @@ it('reuses Madd analysis after local edits, keeps manual timings and detects cha
 		expect(await calculateMadd(copy, signal)).toBe(1);
 		expect(invoke).toHaveBeenCalledTimes(2);
 		expect(saved.madd!.intervals[0].start).toBe(corrected - 10);
+		expect(await calculateMadd(copy, signal, true)).toBe(1);
+		expect(await calculateMadd(copy, signal, true)).toBe(1);
+		expect(invoke).toHaveBeenCalledTimes(3);
+		expect(saved.madd!.intervals[0].start).toBe(corrected - 10);
+		expect(await calculateMadd(copy, signal, false)).toBe(1);
+		expect(invoke).toHaveBeenCalledTimes(4);
+		expect(saved.madd!.intervals[0].manual).toBe(true);
 	} finally {
 		invoke.mockRestore();
 	}
@@ -460,6 +491,86 @@ it('limits full looks to declared properties and groups each application into on
 	expect(getAnimation(scope, 0)).toEqual(combinations.at(-1)!.animations[0]);
 });
 
+it('leaves unlinked translations and unlinked clips unchanged during cumulative reading', () => {
+	const data = structuredClone(tutorial);
+	const { projectTranslation, videoStyle } = data.content;
+	const [edition] = projectTranslation.addedTranslationEditions;
+	projectTranslation.addedTranslationEditions.push({ ...edition, name: 'other' });
+	videoStyle.styles.push({ ...videoStyle.styles[2], target: 'other' });
+	const project = decodeProject(data);
+	const arabic = animationScope(project, 'arabic');
+	const translated = animationScope(project, edition.name);
+	const other = animationScope(project, 'other');
+	const [first, second] = project.content.timeline
+		.getRecitationTrack()
+		.clips.filter((c) => c instanceof SubtitleClip);
+	(first.translations[edition.name] as VerseTranslation).wbwRanges = [];
+	const before = encodeProject(project).content;
+	applyCombination(arabic, cumulativeReading, true);
+	expect(getAnimation(arabic, 11)?.variant).toBe(21);
+	expect(getAnimation({ ...translated, clips: [first.id] }, 11)).toBeUndefined();
+	expect(getAnimation({ ...translated, clips: [second.id] }, 11)?.variant).toBe(21);
+	expect(other.styles!.getEffectiveValue('text-color')).not.toBe('#808080');
+	expect(getAnimation(other, 11)).toBeUndefined();
+	expect(getProjectSession(project).history.undo()).toBe(true);
+	expect(encodeProject(project).content).toEqual(before);
+	applyCombination({ ...translated, clips: [first.id] }, cumulativeReading, true);
+	expect(getAnimation({ ...arabic, clips: [first.id] }, 11)?.variant).toBe(21);
+	expect(translated.styles!.getEffectiveValue('text-color', first.id)).not.toBe('#808080');
+});
+
+it('temporarily colors only the selected layer and restores its style when muted or removed', () => {
+	const { project } = target();
+	const edition = project.content.projectTranslation.addedTranslationEditions[0].name;
+	for (const layer of ['arabic', edition]) {
+		const scope = animationScope(project, layer);
+		scope.styles!.setStyle('text-color', '#fed123');
+		const read = {
+			...defaultAnimation(11, 21),
+			appearance: { unreadColor: '#996633', color: '#ffeeee' }
+		};
+		const rendered = () =>
+			nativeCaptions(project, 30, [1000, 1100])[0].rows.find((r) => r.id === layer)!.styles;
+		applyAnimation(scope, 11, read);
+		expect(rendered()['text-color']).toBe('#996633');
+		expect(parseAnimation(rendered()['animation-11'])).toMatchObject({
+			variant: 1,
+			appearance: { color: '#ffeeee' }
+		});
+		expect(scope.styles!.getEffectiveValue('text-color')).toBe('#fed123');
+		updateAnimation(scope, 11, { ...read, enabled: false });
+		expect(rendered()['text-color']).toBe('#fed123');
+		updateAnimation(scope, 11, undefined, 21);
+		expect(rendered()['text-color']).toBe('#fed123');
+		applyAnimation(scope, 11, defaultAnimation(11, 1));
+		expect(rendered()['text-color']).toBe('#fed123');
+		applyAnimation(scope, 11, undefined);
+	}
+});
+
+it('applies cumulative reading to Arabic and linked translations with optional colors', () => {
+	const { project } = target();
+	const { history } = getProjectSession(project);
+	const edition = project.content.projectTranslation.addedTranslationEditions[0].name;
+	for (const layer of ['arabic', edition]) {
+		const scope = animationScope(project, layer);
+		const before = encodeProject(project).content;
+		expect(combinationPatch(scope, cumulativeReading, false)).not.toHaveProperty('text-color');
+		const patch = combinationPatch(scope, cumulativeReading, true);
+		expect(Object.keys(patch).sort()).toEqual(['animation-11', 'wbw-enable']);
+		applyCombination(scope, cumulativeReading, true);
+		const copy = animationScope(decodeProject(encodeProject(project)), layer);
+		expect(copy.styles!.getEffectiveValue('text-color')).not.toBe('#808080');
+		expect(getAnimation(copy, 11)).toMatchObject({
+			variant: 21,
+			sync: 'word',
+			appearance: { color: '#ffffff', unreadColor: '#808080' }
+		});
+		expect(history.undo()).toBe(true);
+		expect(encodeProject(project).content).toEqual(before);
+	}
+});
+
 it('previews and applies a paired scene in one undo step without replacing manual screens', async () => {
 	const { effectPreview, previewCombination } = await import(
 		'$lib/components/projectEditor/tabs/styleEditor/effectPreview.svelte'
@@ -606,7 +717,7 @@ it('keeps word fades and capsule travel independent across selections and reopen
 	for (let variant = 0; variant < variantCount(11); variant++) {
 		const timing = wordEffectTiming(defaultAnimation(11, variant));
 		expect(timing.fadeIn).toBe(250);
-		expect(timing.fadeOut).toBe(variant === 7 ? 650 : [1, 6, 11].includes(variant) ? 0 : 250);
+		expect(timing.fadeOut).toBe(variant === 7 ? 650 : [1, 6, 11, 21].includes(variant) ? 0 : 250);
 	}
 	const scope = target();
 	const clips = scope.project.content.timeline
@@ -1193,6 +1304,26 @@ it('links Arabic verse numbers to the text color by default and preserves a sepa
 		arabic.setStyle('verse-number-use-text-color', linked);
 		const frame = nativeCaptions(project, 30, [1000, 1100])[0];
 		const row = frame.rows.find((row) => row.id === 'arabic')!;
+		expect(row.styles['verse-number-color']).toBe(linked ? '#7558ef' : '#deac45');
+	}
+});
+
+it('links new translation numbers and keeps legacy number colors independent after saving', async () => {
+	const { project } = target();
+	const edition = project.content.projectTranslation.addedTranslationEditions[0].name;
+	const translation = project.content.videoStyle.getStylesOfTarget(edition);
+	const link = 'verse-number-use-translation-color';
+	expect((await VideoStyleFactory.createTranslationStyles(edition)).getEffectiveValue(link)).toBe(
+		true
+	);
+	expect(translation.getEffectiveValue(link)).toBe(false);
+	translation.setStyle('text-color', '#7558ef');
+	translation.setStyle('verse-number-color', '#deac45');
+	for (const linked of [false, true, false]) {
+		translation.setStyle(link, linked);
+		const copy = decodeProject(encodeProject(project));
+		const frame = nativeCaptions(copy, 30, [1000, 1100])[0];
+		const row = frame.rows.find((row) => row.id === edition)!;
 		expect(row.styles['verse-number-color']).toBe(linked ? '#7558ef' : '#deac45');
 	}
 });

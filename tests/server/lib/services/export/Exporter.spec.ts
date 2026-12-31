@@ -53,14 +53,53 @@ import ExportService, { applyExportProgress } from '$lib/services/export/ExportS
 import Exportation, { ExportKind, ExportState } from '$lib/classes/export/Exportation.svelte';
 
 vi.mock('@tauri-apps/api/core', { spy: true });
-vi.mock('@tauri-apps/api/window', async (original) => ({
-	...(await original<typeof import('@tauri-apps/api/window')>()),
-	getAllWindows: async () => []
-}));
 vi.mock('@tauri-apps/api/path', { spy: true });
 vi.mock('@tauri-apps/plugin-fs', { spy: true });
 
 afterEach(() => vi.restoreAllMocks());
+
+it('exports QPC2 from disk only and keeps Hafs when the pack is missing or unreadable', async () => {
+	const { prepareRenderResources } = await import('$lib/services/export/prepareRender');
+	const { default: fonts } = await import('$lib/services/styles/FontProvider');
+	const resources = await import('$lib/services/translations/translationCatalog.svelte');
+	const { library } = resources;
+	const project = new Project(
+		new ProjectDetail('Offline', ''),
+		new ProjectContent(new Timeline([new SubtitleTrack()]))
+	);
+	const family = new Style({ id: 'font-family', value: 'QPC2' });
+	project.content.videoStyle.styles.push(
+		new StylesData('arabic', [new Category({ id: 'text', styles: [family] })])
+	);
+	vi.spyOn(resources, 'localLibrary').mockResolvedValue(undefined);
+	const ipc = vi.spyOn(core, 'invoke').mockRejectedValue(new Error('read'));
+	const installed = library.installed;
+	const failures = library.failures;
+	vi.stubGlobal('window', {});
+	vi.stubGlobal('document', { fonts: new Set() });
+	try {
+		library.installed = {};
+		library.failures = {};
+		await prepareRenderResources(project);
+		expect(fonts.getFontNameForVerse(1, 1, '2')).toBe('Hafs');
+		expect(ipc).not.toHaveBeenCalled();
+
+		library.installed.qpc2 = { bytes: 1, item: { id: 'qpc2' } } as (typeof installed)[string];
+		await prepareRenderResources(project);
+		expect(fonts.getFontNameForVerse(1, 1, '2')).toBe('Hafs');
+		expect(family.value).toBe('QPC2');
+
+		ipc.mockResolvedValue(new TextEncoder().encode('{"1:1":"QPC2_p0002"}').buffer);
+		await prepareRenderResources(project);
+		expect(fonts.getFontNameForVerse(1, 1, '2')).toBe('QPC2_p0002');
+		expect(ipc.mock.calls.map(([cmd]) => cmd)).toEqual(Array(4).fill('resource_read'));
+	} finally {
+		fonts.invalidate('qpc2');
+		library.installed = installed;
+		library.failures = failures;
+		vi.unstubAllGlobals();
+	}
+});
 
 const baseValues: YouTubeChapterFormatValues = {
 	timestamp: '0:03',
@@ -144,6 +183,89 @@ describe('Native project rendering', () => {
 		}
 	);
 
+	it.each([ExportState.Canceled, ExportState.Error, ExportState.Exported])(
+		'shares only rendered selections after success (%s)',
+		async (state) => {
+			const previous = globalState.exportations;
+			const settings = globalState.settings;
+			const project = new Project(
+				new ProjectDetail('Private name', ''),
+				new ProjectContent(new Timeline([new SubtitleTrack()]))
+			);
+			const edition = new Edition('key', 'edition', 'Author', 'English', 'ltr', '', '', '', '');
+			const source = 'one two three';
+			project.content.projectTranslation.addedTranslationEditions.push(edition);
+			project.content.projectTranslation.versesTranslations[edition.name] = { '1:1': source };
+			project.content.videoStyle.styles.push(
+				new StylesData('global', [
+					new Category({
+						id: 'general',
+						styles: [new Style({ id: 'video-dimension', value: { width: 1280, height: 720 } })]
+					})
+				]),
+				new StylesData(edition.name, [])
+			);
+			const track = project.content.timeline.getRecitationTrack();
+			for (let i = 0; i < 3; i++) {
+				const t = new VerseTranslation(source, 'reviewed');
+				t.selectRange(source, i, i);
+				t.manuallyEdited = true;
+				track.clips.push(
+					new SubtitleClip(1000 * i, 1000 * (i + 1), 1, 1, i, i, 'نص', [], false, i === 2, {
+						[edition.name]: t
+					})
+				);
+			}
+			Object.assign(project.projectEditorState.export, {
+				videoStartTime: 1000,
+				videoEndTime: 3000,
+				exportRangeMode: 'time',
+				skipRanges: [{ startTime: 2000, endTime: 3000 }]
+			});
+			vi.spyOn(Exportation.prototype, 'startAnalytics').mockImplementation(() => {});
+			vi.spyOn(Exportation.prototype, 'trackAnalyticsTerminal').mockReturnValue(true);
+			vi.spyOn(core, 'invoke').mockResolvedValue(null);
+			vi.spyOn(Settings, 'save').mockResolvedValue(undefined);
+			vi.spyOn(Quran, 'getSurahsNames').mockReturnValue([{ id: 1, transliteration: 'Al-Fatiha' }]);
+			vi.stubGlobal('localStorage', { getItem: () => 'auth' });
+			const fetch = vi.fn().mockRejectedValue(new Error('offline'));
+			vi.stubGlobal('fetch', fetch);
+			globalState.settings = new Settings();
+			globalState.exportations = [];
+			try {
+				await ExportService.addExport(project.clone(), {
+					finalFilePath: 'video.mp4',
+					allowOverwrite: true,
+					origin: 'ranges'
+				});
+				const job = globalState.exportations[0];
+				expect(fetch).not.toHaveBeenCalled();
+				const progress = {
+					exportId: job.exportId,
+					currentState: state,
+					currentTime: 1000,
+					progress: 100
+				};
+				applyExportProgress(progress);
+				applyExportProgress({ ...progress, currentState: ExportState.Exported });
+				expect(job.currentState).toBe(state);
+				expect(fetch).toHaveBeenCalledTimes(state === ExportState.Exported ? 1 : 0);
+				if (state === ExportState.Exported) {
+					const [url, options] = fetch.mock.calls[0];
+					expect(url).toContain('/trim/contribute');
+					expect(options.body).not.toContain('Private name');
+					expect(JSON.parse(options.body).items).toMatchObject([
+						{ range: [1, 1], timing: [1000, 2000] }
+					]);
+				}
+			} finally {
+				globalState.settings = settings;
+				globalState.exportations = previous;
+				vi.unstubAllGlobals();
+			}
+		}
+	);
+
 	it('persists and queues the requested revision even if the editor and preferences change before I/O', async () => {
 		initializeClassRegistry();
 		const previous = globalState.currentProject;
@@ -174,14 +296,15 @@ describe('Native project rendering', () => {
 		globalState.currentProject = project;
 		globalState.settings = new Settings();
 		globalState.settings.exportSettings.videoCodec = 'h265';
+		globalState.settings.exportSettings.shareTranslationSplits = false;
 		globalState.settings.exportSettings.renderer = 'cpu';
 		globalState.exportations = [];
 		const monitor = globalState.uiState.showExportMonitor;
 		const worker = ExportQueue as unknown as {
 			ensureBackgroundWorkersStarted: () => void;
-			openExportWindow: (id: string) => Promise<void>;
+			startExport: (id: string) => Promise<void>;
 		};
-		const open = vi.spyOn(worker, 'openExportWindow').mockResolvedValue();
+		const open = vi.spyOn(worker, 'startExport').mockResolvedValue();
 		vi.spyOn(worker, 'ensureBackgroundWorkersStarted').mockImplementation(() => {});
 		vi.spyOn(ExportService, 'getExportFolder').mockResolvedValue('test');
 		vi.spyOn(ProjectService, 'ensureFolder').mockResolvedValue('test');
@@ -201,6 +324,7 @@ describe('Native project rendering', () => {
 		try {
 			const request = Exporter.exportVideo(globalState.currentProject!);
 			project.detail.name = 'Edited';
+			globalState.settings.exportSettings.shareTranslationSplits = true;
 			globalState.settings.exportSettings.videoCodec = 'h264';
 			globalState.settings.exportSettings.renderer = 'gpu';
 			globalState.currentProject = new Project(new ProjectDetail('B', ''));
@@ -214,6 +338,7 @@ describe('Native project rendering', () => {
 			});
 			expect(job.preferences?.videoCodec).toBe('h265');
 			expect(job.preferences?.renderer).toBe('cpu');
+			expect(job.preferences?.shareTranslationSplits).toBe(false);
 			expect(job.sourceProjectId).toBe(project.detail.id);
 			expect(open).toHaveBeenCalledExactlyOnceWith(String(job.exportId));
 			const frozen = await ExportService.loadProject(job.exportId);
@@ -282,11 +407,11 @@ describe('Native project rendering', () => {
 			const cleanup = vi.spyOn(ExportService, 'cleanup').mockResolvedValue();
 			vi.spyOn(ExportService, 'saveExports').mockResolvedValue();
 			const queue = ExportQueue as unknown as {
-				openExportWindow: (id: string) => Promise<void>;
+				startExport: (id: string) => Promise<void>;
 				processExportQueue: () => Promise<void>;
 			};
 			const open = vi
-				.spyOn(queue, 'openExportWindow')
+				.spyOn(queue, 'startExport')
 				.mockRejectedValueOnce('denied')
 				.mockResolvedValue();
 			await queue.processExportQueue();
@@ -306,7 +431,7 @@ describe('Native project rendering', () => {
 		}
 	});
 
-	it('does not open a worker canceled during the initialization write', async () => {
+	it('does not start an export canceled during the initialization write', async () => {
 		const prior = globalState.exportations;
 		const job = new Exportation(
 			63,
@@ -326,10 +451,10 @@ describe('Native project rendering', () => {
 			vi.spyOn(core, 'invoke').mockResolvedValue(false);
 			vi.spyOn(ExportService, 'saveExports').mockImplementationOnce(() => ExportQueue.cancel(job));
 			const queue = ExportQueue as unknown as {
-				openExportWindow: (id: string) => Promise<void>;
+				startExport: (id: string) => Promise<void>;
 				processExportQueue: () => Promise<void>;
 			};
-			const open = vi.spyOn(queue, 'openExportWindow').mockResolvedValue();
+			const open = vi.spyOn(queue, 'startExport').mockResolvedValue();
 			await queue.processExportQueue();
 			expect(job.currentState).toBe(ExportState.Canceled);
 			expect(cleanup).toHaveBeenCalledExactlyOnceWith(63);
@@ -671,10 +796,10 @@ describe('Native project rendering', () => {
 				}) as Exportation
 		);
 		const queue = ExportQueue as unknown as {
-			openExportWindow: (id: string) => Promise<void>;
+			startExport: (id: string) => Promise<void>;
 			processExportQueue: () => Promise<void>;
 		};
-		const open = vi.spyOn(queue, 'openExportWindow').mockResolvedValue();
+		const open = vi.spyOn(queue, 'startExport').mockResolvedValue();
 		vi.spyOn(ExportService, 'saveExports').mockResolvedValue();
 		vi.spyOn(ExportService, 'currentlyExportingProjects').mockImplementation(() =>
 			jobs.filter((job) => job.currentState !== ExportState.Exported)
@@ -734,8 +859,8 @@ describe('Native project rendering', () => {
 			const [second, first, pending, other, oldest] = jobs;
 			const open = vi
 				.spyOn(
-					ExportQueue as unknown as { openExportWindow: (id: string) => Promise<void> },
-					'openExportWindow'
+					ExportQueue as unknown as { startExport: (id: string) => Promise<void> },
+					'startExport'
 				)
 				.mockResolvedValue();
 			const pause = vi.spyOn(core, 'invoke').mockResolvedValue(true);
@@ -786,8 +911,8 @@ describe('Native project rendering', () => {
 		vi.spyOn(ExportService, 'saveExports').mockResolvedValue();
 		const open = vi
 			.spyOn(
-				ExportQueue as unknown as { openExportWindow: (id: string) => Promise<void> },
-				'openExportWindow'
+				ExportQueue as unknown as { startExport: (id: string) => Promise<void> },
+				'startExport'
 			)
 			.mockResolvedValue();
 		const pause = vi.spyOn(core, 'invoke').mockResolvedValueOnce(false).mockResolvedValue(true);
@@ -811,8 +936,8 @@ describe('Native project rendering', () => {
 		} as Exportation;
 		const open = vi
 			.spyOn(
-				ExportQueue as unknown as { openExportWindow: (id: string) => Promise<void> },
-				'openExportWindow'
+				ExportQueue as unknown as { startExport: (id: string) => Promise<void> },
+				'startExport'
 			)
 			.mockResolvedValue();
 		vi.spyOn(ExportService, 'saveExports').mockResolvedValue(undefined);

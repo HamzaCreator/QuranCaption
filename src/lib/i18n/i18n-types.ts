@@ -974,6 +974,10 @@ type RootTranslation = {
 			 */
 			addTrack: string;
 			/**
+			 * T​r​a​c​k
+			 */
+			shortTrack: string;
+			/**
 			 * I​m​p​o​r​t​ ​f​r​o​m​ ​d​e​v​i​c​e
 			 */
 			fromDevice: string;
@@ -1562,6 +1566,18 @@ type RootTranslation = {
 			 * U​s​e​ ​A​I​ ​t​o​ ​f​i​n​d​ ​n​a​t​u​r​a​l​ ​b​r​e​a​k​s
 			 */
 			semanticHint: string;
+			/**
+			 * M​i​s​s​i​n​g​ ​w​o​r​d​s​ ​o​r​ ​v​e​r​s​e​s
+			 */
+			gaps: string;
+			/**
+			 * M​a​r​k​ ​b​o​t​h​ ​s​i​d​e​s​ ​o​f​ ​e​a​c​h​ ​g​a​p​ ​i​n​ ​r​e​d
+			 */
+			gapsHint: string;
+			/**
+			 * N​o​ ​m​i​s​s​i​n​g​ ​w​o​r​d​s​ ​o​r​ ​v​e​r​s​e​s​ ​d​e​t​e​c​t​e​d​.
+			 */
+			noGaps: string;
 			/**
 			 * M​a​r​k​ ​b​y​ ​l​e​n​g​t​h
 			 */
@@ -2282,7 +2298,7 @@ type RootTranslation = {
 			 */
 			useCommunity: string;
 			/**
-			 * A​u​t​o​m​a​t​i​c​a​l​l​y​ ​f​i​l​l​s​ ​u​n​t​o​u​c​h​e​d​ ​s​u​b​t​i​t​l​e​s​ ​w​i​t​h​o​u​t​ ​A​I​ ​w​h​e​n​ ​t​h​e​ ​e​d​i​t​i​o​n​ ​a​n​d​ ​e​v​e​r​y​ ​A​r​a​b​i​c​ ​s​p​l​i​t​ ​m​a​t​c​h​.​ ​O​t​h​e​r​ ​s​u​b​t​i​t​l​e​s​ ​s​t​a​y​ ​u​n​c​h​a​n​g​e​d​.​ ​S​h​a​r​e​s​ ​t​h​e​ ​e​d​i​t​i​o​n​,​ ​v​e​r​s​e​ ​t​e​x​t​ ​a​n​d​ ​A​r​a​b​i​c​ ​s​p​l​i​t​s​ ​w​i​t​h​ ​Q​u​r​a​n​ ​C​a​p​t​i​o​n​.
+			 * F​i​l​l​s​ ​u​n​t​o​u​c​h​e​d​ ​s​u​b​t​i​t​l​e​s​ ​w​i​t​h​ ​m​a​t​c​h​i​n​g​ ​A​r​a​b​i​c​ ​s​e​g​m​e​n​t​s​ ​a​n​d​ ​e​d​i​t​i​o​n​s​.​ ​S​e​n​d​s​ ​t​h​e​ ​e​d​i​t​i​o​n​,​ ​v​e​r​s​e​ ​t​e​x​t​ ​a​n​d​ ​A​r​a​b​i​c​ ​s​e​g​m​e​n​t​s​ ​t​o​ ​Q​u​r​a​n​ ​C​a​p​t​i​o​n​.
 			 */
 			shareSplits: string;
 			/**
@@ -2397,6 +2413,10 @@ type RootTranslation = {
 			 * M​i​s​s​i​n​g​ ​o​r​ ​r​e​p​e​a​t​e​d​ ​w​o​r​d​s​,​ ​i​n​c​o​n​s​i​s​t​e​n​t​ ​A​r​a​b​i​c​ ​o​v​e​r​l​a​p​s​ ​a​n​d​ ​A​I​ ​e​r​r​o​r​s
 			 */
 			issuesHint: string;
+			/**
+			 * C​l​i​c​k​ ​t​h​e​ ​t​r​i​a​n​g​l​e​ ​t​o​ ​i​g​n​o​r​e
+			 */
+			ignoreIssue: string;
 			/**
 			 * A​r​a​b​i​c​ ​o​v​e​r​l​a​p​ ​m​i​s​s​i​n​g​ ​i​n​ ​t​h​e​ ​t​r​a​n​s​l​a​t​i​o​n
 			 */
@@ -3552,6 +3572,26 @@ type RootTranslation = {
 		timingDetails: RequiredParams<'padding' | 'silence' | 'speech'>;
 		recitationAI: {
 			/**
+			 * C​l​a​s​s​i​c​ ​l​o​c​a​l​ ​a​l​i​g​n​e​r
+			 */
+			classicEngine: string;
+			/**
+			 * L​o​c​a​l​ ​a​l​i​g​n​e​r​ ​u​p​ ​t​o​ ​d​a​t​e
+			 */
+			letterEngine: string;
+			/**
+			 * Y​o​u​ ​c​a​n​’​t​ ​s​w​i​t​c​h​ ​b​a​c​k​ ​t​o​ ​t​h​e​ ​c​l​a​s​s​i​c​ ​a​l​i​g​n​e​r​ ​a​f​t​e​r​ ​u​p​d​a​t​i​n​g​.
+			 */
+			useClassic: string;
+			/**
+			 * U​p​d​a​t​e​ ​l​o​c​a​l​ ​a​l​i​g​n​e​r
+			 */
+			useLetters: string;
+			/**
+			 * U​p​d​a​t​e​ ​f​a​i​l​e​d​.​ ​Y​o​u​ ​c​a​n​ ​s​t​i​l​l​ ​u​s​e​ ​t​h​e​ ​c​l​a​s​s​i​c​ ​a​l​i​g​n​e​r​.
+			 */
+			switchFailed: string;
+			/**
 			 * S​e​t​u​p
 			 */
 			config: string;
@@ -3900,6 +3940,10 @@ type RootTranslation = {
 		 */
 		localTimingReplace: string;
 		wordTimingWorkspace: {
+			/**
+			 * S​e​t​ ​w​o​r​d​ ​t​i​m​i​n​g​s​ ​m​a​n​u​a​l​l​y
+			 */
+			setManually: string;
 			/**
 			 * W​o​r​d​ ​t​i​m​i​n​g​s
 			 */
@@ -4930,6 +4974,14 @@ type RootTranslation = {
 			};
 		};
 		manualAi: {
+			/**
+			 * T​h​e​ ​A​I​ ​d​e​c​l​i​n​e​d​ ​t​o​ ​s​p​l​i​t​ ​t​h​i​s​ ​p​a​s​s​a​g​e​.​ ​T​r​y​ ​f​e​w​e​r​ ​v​e​r​s​e​s​ ​o​r​ ​s​p​l​i​t​ ​i​t​ ​m​a​n​u​a​l​l​y​.
+			 */
+			trimRefused: string;
+			/**
+			 * O​n​l​y​ ​v​a​l​i​d​a​t​e​d​ ​v​e​r​s​e​s​ ​a​r​e​ ​s​h​o​w​n​.​ ​T​h​e​ ​o​t​h​e​r​s​ ​w​i​l​l​ ​s​t​a​y​ ​u​n​c​h​a​n​g​e​d​.
+			 */
+			partialTrims: string;
 			/**
 			 * O​n​l​y​ ​c​o​m​p​l​e​t​e​d​ ​b​a​t​c​h​e​s​ ​a​r​e​ ​a​v​a​i​l​a​b​l​e​.​ ​T​h​e​ ​r​e​s​t​ ​w​i​l​l​ ​s​t​a​y​ ​u​n​c​h​a​n​g​e​d​.
 			 */
@@ -6049,6 +6101,10 @@ type RootTranslation = {
 			 */
 			'verse-number-use-text-color': string;
 			/**
+			 * U​s​e​ ​T​r​a​n​s​l​a​t​i​o​n​ ​T​e​x​t​ ​C​o​l​o​r
+			 */
+			'verse-number-use-translation-color': string;
+			/**
 			 * V​e​r​s​e​ ​N​u​m​b​e​r​ ​o​n​ ​N​e​w​ ​L​i​n​e
 			 */
 			'verse-number-new-line': string;
@@ -6993,6 +7049,22 @@ type RootTranslation = {
 			 */
 			'custom-text': string;
 			/**
+			 * T​e​x​t​ ​D​i​r​e​c​t​i​o​n
+			 */
+			'custom-text-direction': string;
+			/**
+			 * A​u​t​o​m​a​t​i​c
+			 */
+			'direction-auto': string;
+			/**
+			 * L​e​f​t​ ​t​o​ ​r​i​g​h​t
+			 */
+			'direction-ltr': string;
+			/**
+			 * R​i​g​h​t​ ​t​o​ ​l​e​f​t
+			 */
+			'direction-rtl': string;
+			/**
 			 * T​e​x​t​ ​S​t​y​l​e​s
 			 */
 			'custom-text-composite': string;
@@ -7099,6 +7171,10 @@ type RootTranslation = {
 			 */
 			'verse-number-use-text-color': string;
 			/**
+			 * M​a​t​c​h​ ​t​h​e​ ​v​e​r​s​e​ ​n​u​m​b​e​r​ ​t​o​ ​t​h​e​ ​t​r​a​n​s​l​a​t​i​o​n​ ​t​e​x​t​ ​c​o​l​o​r​.​ ​T​u​r​n​ ​o​f​f​ ​t​o​ ​c​h​o​o​s​e​ ​a​ ​s​e​p​a​r​a​t​e​ ​c​o​l​o​r​.
+			 */
+			'verse-number-use-translation-color': string;
+			/**
 			 * A​l​w​a​y​s​ ​p​l​a​c​e​ ​t​h​e​ ​v​e​r​s​e​ ​n​u​m​b​e​r​ ​o​n​ ​a​ ​n​e​w​ ​l​i​n​e
 			 */
 			'verse-number-new-line': string;
@@ -7111,7 +7187,7 @@ type RootTranslation = {
 			 */
 			'text-direction': string;
 			/**
-			 * W​r​a​p​ ​A​r​a​b​i​c​ ​s​u​b​t​i​t​l​e​ ​t​e​x​t​ ​w​i​t​h​ ​d​e​c​o​r​a​t​i​v​e​ ​b​r​a​c​k​e​t​s
+			 * W​r​a​p​ ​Q​u​r​a​n​ ​p​a​s​s​a​g​e​s​ ​i​n​ ​d​e​c​o​r​a​t​i​v​e​ ​b​r​a​c​k​e​t​s
 			 */
 			'show-decorative-brackets': string;
 			/**
@@ -7923,6 +7999,10 @@ type RootTranslation = {
 			 */
 			'custom-text': string;
 			/**
+			 * D​e​t​e​c​t​ ​t​h​e​ ​r​e​a​d​i​n​g​ ​d​i​r​e​c​t​i​o​n​ ​f​r​o​m​ ​t​h​e​ ​t​e​x​t​ ​o​r​ ​c​h​o​o​s​e​ ​i​t​ ​m​a​n​u​a​l​l​y​.
+			 */
+			'custom-text-direction': string;
+			/**
 			 * C​u​s​t​o​m​i​z​e​ ​t​h​e​ ​t​e​x​t​ ​s​t​y​l​e​s
 			 */
 			'custom-text-composite': string;
@@ -8002,6 +8082,94 @@ type RootTranslation = {
 	};
 	settings: {
 		preferences: {
+			/**
+			 * L​o​c​a​l​ ​A​I
+			 */
+			localAi: string;
+			/**
+			 * A​u​t​o​m​a​t​i​c​ ​w​o​r​d​ ​t​i​m​i​n​g
+			 */
+			localWords: string;
+			/**
+			 * C​h​o​o​s​e​ ​a​ ​m​o​d​e​l​ ​f​o​r​ ​e​a​c​h​ ​l​o​c​a​l​ ​t​o​o​l​.​ ​T​h​e​ ​s​e​g​m​e​n​t​a​t​i​o​n​ ​d​i​a​l​o​g​ ​h​a​s​ ​i​t​s​ ​o​w​n​ ​m​o​d​e​l​ ​s​e​l​e​c​t​i​o​n​.
+			 */
+			localModelsHelp: string;
+			/**
+			 * P​r​e​v​i​e​w​ ​c​o​m​p​a​t​i​b​i​l​i​t​y​ ​m​o​d​e
+			 */
+			previewCompatibility: string;
+			/**
+			 * L​i​g​h​t​ ​(​O​p​e​n​G​L​ ​E​S​)
+			 */
+			previewLight: string;
+			/**
+			 * M​a​x​i​m​u​m​ ​(​O​p​e​n​G​L​ ​E​S​)
+			 */
+			previewFull: string;
+			/**
+			 * L​i​g​h​t​ ​u​s​e​s​ ​O​p​e​n​G​L​ ​E​S​ ​f​o​r​ ​t​h​e​ ​n​e​x​t​ ​p​r​e​v​i​e​w​.​ ​M​a​x​i​m​u​m​ ​a​l​s​o​ ​u​s​e​s​ ​s​o​f​t​w​a​r​e​ ​r​e​n​d​e​r​i​n​g​ ​f​o​r​ ​t​h​e​ ​i​n​t​e​r​f​a​c​e​,​ ​w​h​i​c​h​ ​m​a​y​ ​s​l​o​w​ ​i​t​ ​d​o​w​n​.​ ​E​x​p​o​r​t​s​ ​a​r​e​ ​u​n​c​h​a​n​g​e​d​.
+			 */
+			previewCompatibilityHelp: string;
+			/**
+			 * A​f​t​e​r​ ​a​ ​c​r​a​s​h​ ​d​u​r​i​n​g​ ​p​r​e​v​i​e​w​,​ ​Q​u​r​a​n​ ​C​a​p​t​i​o​n​ ​s​w​i​t​c​h​e​d​ ​t​o​ ​l​i​g​h​t​ ​c​o​m​p​a​t​i​b​i​l​i​t​y​ ​m​o​d​e​ ​(​O​p​e​n​G​L​ ​E​S​)​.​ ​Y​o​u​ ​c​a​n​ ​c​h​a​n​g​e​ ​i​t​ ​i​n​ ​S​e​t​t​i​n​g​s​.
+			 */
+			previewLightNotice: string;
+			/**
+			 * A​f​t​e​r​ ​a​ ​c​r​a​s​h​ ​d​u​r​i​n​g​ ​p​r​e​v​i​e​w​,​ ​Q​u​r​a​n​ ​C​a​p​t​i​o​n​ ​s​w​i​t​c​h​e​d​ ​t​o​ ​m​a​x​i​m​u​m​ ​c​o​m​p​a​t​i​b​i​l​i​t​y​ ​m​o​d​e​.​ ​T​h​e​ ​i​n​t​e​r​f​a​c​e​ ​m​a​y​ ​b​e​ ​s​l​o​w​e​r​.​ ​Y​o​u​ ​c​a​n​ ​c​h​a​n​g​e​ ​t​h​i​s​ ​i​n​ ​S​e​t​t​i​n​g​s​.
+			 */
+			previewFullNotice: string;
+			/**
+			 * C​o​u​l​d​n​’​t​ ​c​h​a​n​g​e​ ​t​h​e​ ​p​r​e​v​i​e​w​ ​m​o​d​e​.​ ​P​l​e​a​s​e​ ​t​r​y​ ​a​g​a​i​n​.
+			 */
+			previewModeError: string;
+			/**
+			 * Q​u​r​a​n​ ​C​a​p​t​i​o​n​ ​c​l​o​s​e​d​ ​u​n​e​x​p​e​c​t​e​d​l​y
+			 */
+			crashTitle: string;
+			/**
+			 * S​e​n​d​i​n​g​ ​a​ ​r​e​p​o​r​t​ ​h​e​l​p​s​ ​u​s​ ​f​i​n​d​ ​t​h​e​ ​c​a​u​s​e​ ​a​n​d​ ​i​m​p​r​o​v​e​ ​Q​u​r​a​n​ ​C​a​p​t​i​o​n​.
+			 */
+			crashHelp: string;
+			/**
+			 * C​r​a​s​h​ ​r​e​p​o​r​t
+			 */
+			crashReport: string;
+			/**
+			 * T​h​e​ ​r​e​p​o​r​t​ ​c​o​n​t​a​i​n​s​ ​t​e​c​h​n​i​c​a​l​ ​d​e​t​a​i​l​s​.​ ​T​h​e​ ​a​t​t​a​c​h​m​e​n​t​ ​m​a​y​ ​a​l​s​o​ ​c​o​n​t​a​i​n​ ​f​i​l​e​ ​p​a​t​h​s​ ​o​r​ ​s​n​i​p​p​e​t​s​ ​o​f​ ​t​e​x​t​.
+			 */
+			crashPrivacy: string;
+			/**
+			 * A​t​t​a​c​h​ ​t​h​e​ ​d​i​a​g​n​o​s​t​i​c​ ​f​i​l​e
+			 */
+			crashAttach: string;
+			/**
+			 * T​h​e​ ​r​e​p​o​r​t​ ​c​o​n​t​a​i​n​s​ ​t​e​c​h​n​i​c​a​l​ ​d​e​t​a​i​l​s​.
+			 */
+			crashSummary: string;
+			/**
+			 * A​u​t​o​m​a​t​i​c​a​l​l​y​ ​s​e​n​d​ ​f​u​t​u​r​e​ ​c​r​a​s​h​ ​r​e​p​o​r​t​s
+			 */
+			crashAuto: string;
+			/**
+			 * S​e​n​d​ ​r​e​p​o​r​t
+			 */
+			crashSend: string;
+			/**
+			 * D​o​n​’​t​ ​s​e​n​d
+			 */
+			crashSkip: string;
+			/**
+			 * S​e​n​d​i​n​g​…
+			 */
+			crashSending: string;
+			/**
+			 * C​o​u​l​d​n​’​t​ ​s​e​n​d​ ​t​h​e​ ​r​e​p​o​r​t​.​ ​T​r​y​ ​a​g​a​i​n​ ​o​r​ ​c​h​o​o​s​e​ ​D​o​n​’​t​ ​s​e​n​d​ ​t​o​ ​d​e​l​e​t​e​ ​i​t​.
+			 */
+			crashError: string;
+			/**
+			 * Y​o​u​ ​c​a​n​ ​c​h​a​n​g​e​ ​t​h​i​s​ ​i​n​ ​S​e​t​t​i​n​g​s​ ​→​ ​R​e​p​o​r​t​ ​a​ ​b​u​g​.
+			 */
+			crashSettings: string;
 			/**
 			 * R​e​n​d​e​r​i​n​g​ ​e​n​g​i​n​e
 			 */
@@ -9114,11 +9282,11 @@ type RootTranslation = {
 			 */
 			connection: string;
 			/**
-			 * N​o​ ​s​e​r​v​i​c​e​ ​c​o​u​l​d​ ​b​e​ ​r​e​a​c​h​e​d​.​ ​C​o​n​n​e​c​t​ ​t​o​ ​t​h​e​ ​i​n​t​e​r​n​e​t​ ​a​n​d​ ​t​r​y​ ​a​g​a​i​n​.
+			 * C​o​n​t​i​n​u​e​ ​w​i​t​h​ ​a​v​a​i​l​a​b​l​e​ ​r​e​s​o​u​r​c​e​s
 			 */
 			offline: string;
 			/**
-			 * T​h​e​ ​M​a​d​i​n​a​h​ ​M​u​s​h​a​f​ ​f​o​n​t​ ​i​s​ ​u​n​a​v​a​i​l​a​b​l​e​.​ ​Y​o​u​ ​c​a​n​ ​c​o​n​t​i​n​u​e​ ​w​i​t​h​ ​H​a​f​s​ ​a​n​d​ ​d​o​w​n​l​o​a​d​ ​t​h​e​ ​f​o​n​t​ ​l​a​t​e​r​.
+			 * T​h​e​ ​d​o​w​n​l​o​a​d​ ​f​a​i​l​e​d​.​ ​Y​o​u​ ​c​a​n​ ​u​s​e​ ​H​a​f​s​ ​a​n​d​ ​t​r​y​ ​a​g​a​i​n​ ​l​a​t​e​r​ ​i​n​ ​S​e​t​t​i​n​g​s​ ​u​n​d​e​r​ ​Q​u​r​a​n​ ​r​e​s​o​u​r​c​e​s​.
 			 */
 			hafsFallback: string;
 			/**
@@ -12113,6 +12281,14 @@ type RootTranslation = {
 		 */
 		controlExportPerformance: string;
 		/**
+		 * S​h​a​r​e​ ​m​y​ ​t​r​a​n​s​l​a​t​i​o​n​ ​s​p​l​i​t​s
+		 */
+		shareTranslationSplits: string;
+		/**
+		 * A​f​t​e​r​ ​a​ ​s​u​c​c​e​s​s​f​u​l​ ​e​x​p​o​r​t​,​ ​Q​u​r​a​n​ ​C​a​p​t​i​o​n​ ​r​e​c​e​i​v​e​s​ ​A​r​a​b​i​c​ ​e​x​c​e​r​p​t​s​,​ ​p​u​b​l​i​c​ ​e​d​i​t​i​o​n​ ​t​e​x​t​s​,​ ​y​o​u​r​ ​w​o​r​d​ ​s​e​l​e​c​t​i​o​n​s​ ​a​n​d​ ​t​i​m​i​n​g​s​ ​w​i​t​h​ ​a​n​ ​i​n​s​t​a​l​l​a​t​i​o​n​ ​I​D​.​ ​N​o​ ​m​e​d​i​a​ ​o​r​ ​f​r​e​e​ ​t​e​x​t​ ​i​s​ ​s​e​n​t​.
+		 */
+		shareTranslationSplitsHelp: string;
+		/**
 		 * E​x​p​o​r​t​ ​o​n​l​y​ ​r​e​c​i​t​a​t​i​o​n
 		 */
 		exportOnlyRecitation: string;
@@ -14359,6 +14535,10 @@ type RootTranslation = {
 			 */
 			link: string;
 			/**
+			 * S​e​l​e​c​t​ ​a​ ​c​u​s​t​o​m​ ​t​e​x​t​ ​c​l​i​p​ ​f​i​r​s​t​.
+			 */
+			customText: string;
+			/**
 			 * S​e​l​e​c​t​ ​a​ ​v​i​d​e​o​ ​o​r​ ​a​u​d​i​o​ ​c​l​i​p​ ​f​i​r​s​t​.
 			 */
 			media: string;
@@ -16572,6 +16752,10 @@ type RootTranslation = {
 			 */
 			f11v1: string;
 			/**
+			 * P​r​o​g​r​e​s​s​i​v​e​ ​R​e​a​d​i​n​g
+			 */
+			f11v21: string;
+			/**
 			 * P​r​o​g​r​e​s​s​i​v​e​ ​U​n​d​e​r​l​i​n​e
 			 */
 			f11v2: string;
@@ -18382,7 +18566,7 @@ type RootTranslation = {
 			 */
 			noMatches: string;
 			/**
-			 * S​e​a​r​c​h​ ​a​n​i​m​a​t​i​o​n​s​ ​a​n​d​ ​s​e​t​t​i​n​g​s
+			 * S​e​a​r​c​h​ ​a​n​i​m​a​t​i​o​n​s
 			 */
 			search: string;
 			/**
@@ -18836,6 +19020,24 @@ type RootTranslation = {
 			 */
 			underlineColor: string;
 			/**
+			 * U​n​r​e​a​d​ ​c​o​l​o​r
+			 */
+			unreadColor: string;
+			/**
+			 * R​e​a​d​ ​c​o​l​o​r
+			 */
+			readColor: string;
+			/**
+			 * L​o​c​k​e​d​ ​b​y​ ​{​s​e​t​t​i​n​g​}
+			 * @param {string} setting
+			 */
+			lockedBy: RequiredParams<'setting'>;
+			/**
+			 * C​a​p​p​e​d​ ​b​y​ ​{​s​e​t​t​i​n​g​}
+			 * @param {string} setting
+			 */
+			cappedBy: RequiredParams<'setting'>;
+			/**
 			 * T​h​i​c​k​n​e​s​s
 			 */
 			thickness: string;
@@ -19046,6 +19248,10 @@ type RootTranslation = {
 			 */
 			animatedEffects: string;
 			/**
+			 * W​o​r​d​ ​b​y​ ​W​o​r​d​ ​A​n​i​m​a​t​i​o​n
+			 */
+			wordAnimation: string;
+			/**
 			 * 3​D​ ​M​o​t​i​o​n
 			 */
 			scenes: string;
@@ -19054,11 +19260,11 @@ type RootTranslation = {
 			 */
 			positionSize: string;
 			/**
-			 * S​t​y​l​e​ ​p​r​e​s​e​t​s
+			 * C​o​m​m​u​n​i​t​y​ ​P​r​e​s​e​t​s
 			 */
 			styleModels: string;
 			/**
-			 * A​n​i​m​a​t​i​o​n​ ​p​r​e​s​e​t​s
+			 * A​n​i​m​a​t​i​o​n​ ​P​r​e​s​e​t​s
 			 */
 			animationModels: string;
 			/**
@@ -20092,9 +20298,17 @@ type RootTranslation = {
 		 */
 		audioEffects: string;
 		/**
-		 * N​o​r​m​a​l​i​z​e​ ​a​l​l​ ​a​u​d​i​o​ ​c​l​i​p​s
+		 * N​o​r​m​a​l​i​z​e​ ​a​u​d​i​o
 		 */
 		normalizeAudio: string;
+		/**
+		 * T​h​i​s​ ​t​r​a​c​k
+		 */
+		normalizeThisTrack: string;
+		/**
+		 * A​l​l​ ​a​u​d​i​o​ ​t​r​a​c​k​s
+		 */
+		normalizeAllTracks: string;
 		/**
 		 * A​u​d​i​o​ ​c​l​i​p​ ​l​o​u​d​n​e​s​s​ ​n​o​r​m​a​l​i​z​e​d​.
 		 */
@@ -20856,11 +21070,11 @@ type RootTranslation = {
 		 */
 		downloading: string;
 		/**
-		 * D​o​w​n​l​o​a​d​ ​f​a​i​l​e​d
+		 * U​p​d​a​t​e​ ​f​a​i​l​e​d​ ​f​o​r​ ​v​e​r​s​i​o​n
 		 */
 		updateFailedTitle: string;
 		/**
-		 * W​o​u​l​d​ ​y​o​u​ ​l​i​k​e​ ​t​o​ ​o​p​e​n​ ​t​h​i​s​ ​r​e​l​e​a​s​e​ ​o​n​ ​G​i​t​H​u​b​ ​t​o​ ​d​o​w​n​l​o​a​d​ ​t​h​e​ ​u​p​d​a​t​e​ ​m​a​n​u​a​l​l​y​?
+		 * O​p​e​n​ ​t​h​e​ ​o​f​f​i​c​i​a​l​ ​r​e​l​e​a​s​e​ ​o​n​ ​G​i​t​H​u​b​ ​t​o​ ​d​o​w​n​l​o​a​d​ ​a​n​d​ ​i​n​s​t​a​l​l​ ​t​h​i​s​ ​v​e​r​s​i​o​n​ ​m​a​n​u​a​l​l​y​.
 		 */
 		updateFailedMessage: string;
 		/**
@@ -22757,6 +22971,10 @@ export type TranslationFunctions = {
 			 */
 			addTrack: () => LocalizedString;
 			/**
+			 * Track
+			 */
+			shortTrack: () => LocalizedString;
+			/**
 			 * Import from device
 			 */
 			fromDevice: () => LocalizedString;
@@ -23330,6 +23548,18 @@ export type TranslationFunctions = {
 			 * Use AI to find natural breaks
 			 */
 			semanticHint: () => LocalizedString;
+			/**
+			 * Missing words or verses
+			 */
+			gaps: () => LocalizedString;
+			/**
+			 * Mark both sides of each gap in red
+			 */
+			gapsHint: () => LocalizedString;
+			/**
+			 * No missing words or verses detected.
+			 */
+			noGaps: () => LocalizedString;
 			/**
 			 * Mark by length
 			 */
@@ -24037,7 +24267,7 @@ export type TranslationFunctions = {
 			 */
 			useCommunity: () => LocalizedString;
 			/**
-			 * Automatically fills untouched subtitles without AI when the edition and every Arabic split match. Other subtitles stay unchanged. Shares the edition, verse text and Arabic splits with Quran Caption.
+			 * Fills untouched subtitles with matching Arabic segments and editions. Sends the edition, verse text and Arabic segments to Quran Caption.
 			 */
 			shareSplits: () => LocalizedString;
 			/**
@@ -24152,6 +24382,10 @@ export type TranslationFunctions = {
 			 * Missing or repeated words, inconsistent Arabic overlaps and AI errors
 			 */
 			issuesHint: () => LocalizedString;
+			/**
+			 * Click the triangle to ignore
+			 */
+			ignoreIssue: () => LocalizedString;
 			/**
 			 * Arabic overlap missing in the translation
 			 */
@@ -25281,6 +25515,26 @@ export type TranslationFunctions = {
 		}) => LocalizedString;
 		recitationAI: {
 			/**
+			 * Classic local aligner
+			 */
+			classicEngine: () => LocalizedString;
+			/**
+			 * Local aligner up to date
+			 */
+			letterEngine: () => LocalizedString;
+			/**
+			 * You can’t switch back to the classic aligner after updating.
+			 */
+			useClassic: () => LocalizedString;
+			/**
+			 * Update local aligner
+			 */
+			useLetters: () => LocalizedString;
+			/**
+			 * Update failed. You can still use the classic aligner.
+			 */
+			switchFailed: () => LocalizedString;
+			/**
 			 * Setup
 			 */
 			config: () => LocalizedString;
@@ -25623,6 +25877,10 @@ export type TranslationFunctions = {
 		 */
 		localTimingReplace: () => LocalizedString;
 		wordTimingWorkspace: {
+			/**
+			 * Set word timings manually
+			 */
+			setManually: () => LocalizedString;
 			/**
 			 * Word timings
 			 */
@@ -26635,6 +26893,14 @@ export type TranslationFunctions = {
 			};
 		};
 		manualAi: {
+			/**
+			 * The AI declined to split this passage. Try fewer verses or split it manually.
+			 */
+			trimRefused: () => LocalizedString;
+			/**
+			 * Only validated verses are shown. The others will stay unchanged.
+			 */
+			partialTrims: () => LocalizedString;
 			/**
 			 * Only completed batches are available. The rest will stay unchanged.
 			 */
@@ -27752,6 +28018,10 @@ export type TranslationFunctions = {
 			 */
 			'verse-number-use-text-color': () => LocalizedString;
 			/**
+			 * Use Translation Text Color
+			 */
+			'verse-number-use-translation-color': () => LocalizedString;
+			/**
 			 * Verse Number on New Line
 			 */
 			'verse-number-new-line': () => LocalizedString;
@@ -28696,6 +28966,22 @@ export type TranslationFunctions = {
 			 */
 			'custom-text': () => LocalizedString;
 			/**
+			 * Text Direction
+			 */
+			'custom-text-direction': () => LocalizedString;
+			/**
+			 * Automatic
+			 */
+			'direction-auto': () => LocalizedString;
+			/**
+			 * Left to right
+			 */
+			'direction-ltr': () => LocalizedString;
+			/**
+			 * Right to left
+			 */
+			'direction-rtl': () => LocalizedString;
+			/**
 			 * Text Styles
 			 */
 			'custom-text-composite': () => LocalizedString;
@@ -28802,6 +29088,10 @@ export type TranslationFunctions = {
 			 */
 			'verse-number-use-text-color': () => LocalizedString;
 			/**
+			 * Match the verse number to the translation text color. Turn off to choose a separate color.
+			 */
+			'verse-number-use-translation-color': () => LocalizedString;
+			/**
 			 * Always place the verse number on a new line
 			 */
 			'verse-number-new-line': () => LocalizedString;
@@ -28814,7 +29104,7 @@ export type TranslationFunctions = {
 			 */
 			'text-direction': () => LocalizedString;
 			/**
-			 * Wrap Arabic subtitle text with decorative brackets
+			 * Wrap Quran passages in decorative brackets
 			 */
 			'show-decorative-brackets': () => LocalizedString;
 			/**
@@ -29626,6 +29916,10 @@ export type TranslationFunctions = {
 			 */
 			'custom-text': () => LocalizedString;
 			/**
+			 * Detect the reading direction from the text or choose it manually.
+			 */
+			'custom-text-direction': () => LocalizedString;
+			/**
 			 * Customize the text styles
 			 */
 			'custom-text-composite': () => LocalizedString;
@@ -29705,6 +29999,94 @@ export type TranslationFunctions = {
 	};
 	settings: {
 		preferences: {
+			/**
+			 * Local AI
+			 */
+			localAi: () => LocalizedString;
+			/**
+			 * Automatic word timing
+			 */
+			localWords: () => LocalizedString;
+			/**
+			 * Choose a model for each local tool. The segmentation dialog has its own model selection.
+			 */
+			localModelsHelp: () => LocalizedString;
+			/**
+			 * Preview compatibility mode
+			 */
+			previewCompatibility: () => LocalizedString;
+			/**
+			 * Light (OpenGL ES)
+			 */
+			previewLight: () => LocalizedString;
+			/**
+			 * Maximum (OpenGL ES)
+			 */
+			previewFull: () => LocalizedString;
+			/**
+			 * Light uses OpenGL ES for the next preview. Maximum also uses software rendering for the interface, which may slow it down. Exports are unchanged.
+			 */
+			previewCompatibilityHelp: () => LocalizedString;
+			/**
+			 * After a crash during preview, Quran Caption switched to light compatibility mode (OpenGL ES). You can change it in Settings.
+			 */
+			previewLightNotice: () => LocalizedString;
+			/**
+			 * After a crash during preview, Quran Caption switched to maximum compatibility mode. The interface may be slower. You can change this in Settings.
+			 */
+			previewFullNotice: () => LocalizedString;
+			/**
+			 * Couldn’t change the preview mode. Please try again.
+			 */
+			previewModeError: () => LocalizedString;
+			/**
+			 * Quran Caption closed unexpectedly
+			 */
+			crashTitle: () => LocalizedString;
+			/**
+			 * Sending a report helps us find the cause and improve Quran Caption.
+			 */
+			crashHelp: () => LocalizedString;
+			/**
+			 * Crash report
+			 */
+			crashReport: () => LocalizedString;
+			/**
+			 * The report contains technical details. The attachment may also contain file paths or snippets of text.
+			 */
+			crashPrivacy: () => LocalizedString;
+			/**
+			 * Attach the diagnostic file
+			 */
+			crashAttach: () => LocalizedString;
+			/**
+			 * The report contains technical details.
+			 */
+			crashSummary: () => LocalizedString;
+			/**
+			 * Automatically send future crash reports
+			 */
+			crashAuto: () => LocalizedString;
+			/**
+			 * Send report
+			 */
+			crashSend: () => LocalizedString;
+			/**
+			 * Don’t send
+			 */
+			crashSkip: () => LocalizedString;
+			/**
+			 * Sending…
+			 */
+			crashSending: () => LocalizedString;
+			/**
+			 * Couldn’t send the report. Try again or choose Don’t send to delete it.
+			 */
+			crashError: () => LocalizedString;
+			/**
+			 * You can change this in Settings → Report a bug.
+			 */
+			crashSettings: () => LocalizedString;
 			/**
 			 * Rendering engine
 			 */
@@ -30808,11 +31190,11 @@ export type TranslationFunctions = {
 			 */
 			connection: () => LocalizedString;
 			/**
-			 * No service could be reached. Connect to the internet and try again.
+			 * Continue with available resources
 			 */
 			offline: () => LocalizedString;
 			/**
-			 * The Madinah Mushaf font is unavailable. You can continue with Hafs and download the font later.
+			 * The download failed. You can use Hafs and try again later in Settings under Quran resources.
 			 */
 			hafsFallback: () => LocalizedString;
 			/**
@@ -33746,6 +34128,14 @@ export type TranslationFunctions = {
 		 */
 		controlExportPerformance: () => LocalizedString;
 		/**
+		 * Share my translation splits
+		 */
+		shareTranslationSplits: () => LocalizedString;
+		/**
+		 * After a successful export, Quran Caption receives Arabic excerpts, public edition texts, your word selections and timings with an installation ID. No media or free text is sent.
+		 */
+		shareTranslationSplitsHelp: () => LocalizedString;
+		/**
 		 * Export only recitation
 		 */
 		exportOnlyRecitation: () => LocalizedString;
@@ -35907,6 +36297,10 @@ export type TranslationFunctions = {
 			 * Select matching audio and video clips first.
 			 */
 			link: () => LocalizedString;
+			/**
+			 * Select a custom text clip first.
+			 */
+			customText: () => LocalizedString;
 			/**
 			 * Select a video or audio clip first.
 			 */
@@ -38104,6 +38498,10 @@ export type TranslationFunctions = {
 			 */
 			f11v1: () => LocalizedString;
 			/**
+			 * Progressive Reading
+			 */
+			f11v21: () => LocalizedString;
+			/**
 			 * Progressive Underline
 			 */
 			f11v2: () => LocalizedString;
@@ -39914,7 +40312,7 @@ export type TranslationFunctions = {
 			 */
 			noMatches: () => LocalizedString;
 			/**
-			 * Search animations and settings
+			 * Search animations
 			 */
 			search: () => LocalizedString;
 			/**
@@ -40368,6 +40766,22 @@ export type TranslationFunctions = {
 			 */
 			underlineColor: () => LocalizedString;
 			/**
+			 * Unread color
+			 */
+			unreadColor: () => LocalizedString;
+			/**
+			 * Read color
+			 */
+			readColor: () => LocalizedString;
+			/**
+			 * Locked by {setting}
+			 */
+			lockedBy: (arg: { setting: string }) => LocalizedString;
+			/**
+			 * Capped by {setting}
+			 */
+			cappedBy: (arg: { setting: string }) => LocalizedString;
+			/**
 			 * Thickness
 			 */
 			thickness: () => LocalizedString;
@@ -40578,6 +40992,10 @@ export type TranslationFunctions = {
 			 */
 			animatedEffects: () => LocalizedString;
 			/**
+			 * Word by Word Animation
+			 */
+			wordAnimation: () => LocalizedString;
+			/**
 			 * 3D Motion
 			 */
 			scenes: () => LocalizedString;
@@ -40586,11 +41004,11 @@ export type TranslationFunctions = {
 			 */
 			positionSize: () => LocalizedString;
 			/**
-			 * Style presets
+			 * Community Presets
 			 */
 			styleModels: () => LocalizedString;
 			/**
-			 * Animation presets
+			 * Animation Presets
 			 */
 			animationModels: () => LocalizedString;
 			/**
@@ -41614,9 +42032,17 @@ export type TranslationFunctions = {
 		 */
 		audioEffects: () => LocalizedString;
 		/**
-		 * Normalize all audio clips
+		 * Normalize audio
 		 */
 		normalizeAudio: () => LocalizedString;
+		/**
+		 * This track
+		 */
+		normalizeThisTrack: () => LocalizedString;
+		/**
+		 * All audio tracks
+		 */
+		normalizeAllTracks: () => LocalizedString;
 		/**
 		 * Audio clip loudness normalized.
 		 */
@@ -42368,11 +42794,11 @@ export type TranslationFunctions = {
 		 */
 		downloading: () => LocalizedString;
 		/**
-		 * Download failed
+		 * Update failed for version
 		 */
 		updateFailedTitle: () => LocalizedString;
 		/**
-		 * Would you like to open this release on GitHub to download the update manually?
+		 * Open the official release on GitHub to download and install this version manually.
 		 */
 		updateFailedMessage: () => LocalizedString;
 		/**

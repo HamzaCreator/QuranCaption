@@ -8,7 +8,7 @@ export default {
 		fetchCommunity: 'Fetch translations from the community',
 		useCommunity: 'Use community splits',
 		shareSplits:
-			'Automatically fills untouched subtitles without AI when the edition and every Arabic split match. Other subtitles stay unchanged. Shares the edition, verse text and Arabic splits with Quran Caption.',
+			'Fills untouched subtitles with matching Arabic segments and editions. Sends the edition, verse text and Arabic segments to Quran Caption.',
 		filled: 'Subtitles filled',
 		noSplits: 'No matching splits for unfinished verses.',
 		preview: 'Preview',
@@ -38,6 +38,7 @@ export default {
 		exit: 'Exit linking',
 		issues: 'Translation issues',
 		issuesHint: 'Missing or repeated words, inconsistent Arabic overlaps and AI errors',
+		ignoreIssue: 'Click the triangle to ignore',
 		mismatch: 'Arabic overlap missing in the translation',
 		gap: 'Unassigned words',
 		duplicate: 'Repeated words',

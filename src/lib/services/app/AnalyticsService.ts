@@ -288,21 +288,12 @@ export function sanitizeAnalyticsProperties(properties?: UnknownRecord): Unknown
 
 /**
  * Checks whether analytics is running on the main application surface.
- * @param {string} pathname Current pathname.
  * @param {boolean} isTopLevel Whether the page is the top-level window.
  * @param {string | undefined} webviewLabel Tauri label when available.
  * @returns {boolean} Whether the surface is the main application window.
  */
-export function isMainAnalyticsSurface(
-	pathname: string,
-	isTopLevel: boolean,
-	webviewLabel?: string
-): boolean {
-	return (
-		isTopLevel &&
-		!pathname.startsWith('/exporter') &&
-		(webviewLabel === undefined || webviewLabel === 'main')
-	);
+export function isMainAnalyticsSurface(isTopLevel: boolean, webviewLabel?: string): boolean {
+	return isTopLevel && (webviewLabel === undefined || webviewLabel === 'main');
 }
 
 export class AnalyticsService {
@@ -326,7 +317,7 @@ export class AnalyticsService {
 			// The label is unavailable in the development browser.
 		}
 
-		if (!isMainAnalyticsSurface(window.location.pathname, window.top === window, webviewLabel)) {
+		if (!isMainAnalyticsSurface(window.top === window, webviewLabel)) {
 			this.disable();
 			return;
 		}
@@ -1138,11 +1129,17 @@ export class AnalyticsService {
 			if (error instanceof Error && this.diagnosed.has(error)) return;
 			const fields = classifyFailure(error, context);
 			if (!fields) return;
+			const editor_tab = this.section || undefined;
 			const now = Date.now();
 			const key = [
 				operation,
 				step,
+				editor_tab,
+				fields.exception_type,
+				fields.technical_summary,
+				fields.call_sites?.split(' > ', 1)[0],
 				fields.diagnostic_code,
+				context.exportIncident && context.attempt,
 				fields.http_status,
 				fields.os_code,
 				context.resourcePack,
@@ -1159,16 +1156,24 @@ export class AnalyticsService {
 				if (at <= now && now - at < 30000) break;
 				this.diagnosticTimes.delete(k);
 			}
-			if (this.diagnosticTimes.has(key)) return;
+			// The outbox counts repeated UI events before its first delivery.
+			if (this.diagnosticTimes.has(key) && (operation !== 'javascript' || this.state !== 'ready'))
+				return;
 			// A full telemetry budget must not hide a new render failure from local support.
 			if (this.diagnosticTimes.size >= 30) {
 				if (!render) return;
 				this.diagnosticTimes.delete(this.diagnosticTimes.keys().next().value!);
 			}
-			this.diagnosticTimes.set(key, now);
+			if (!this.diagnosticTimes.has(key)) this.diagnosticTimes.set(key, now);
 			if (error instanceof Error) this.diagnosed.add(error);
 			const { model, build, ...diagnostic } = fields;
-			const details = { operation, diagnostic_step: step, ...diagnostic };
+			const details = {
+				operation,
+				diagnostic_step: step,
+				editor_tab,
+				...diagnostic,
+				...context.exportIncident
+			};
 			if (render) recordRenderFailure({ ...details, model, build });
 			this.track('error_diagnostic', {
 				...details,
@@ -1179,7 +1184,7 @@ export class AnalyticsService {
 				workflow_id: context.workflowId,
 				attempt: context.attempt,
 				outcome: context.outcome,
-				duration_ms: context.startedAt === undefined ? undefined : now - context.startedAt
+				duration_ms: context.startedAt === undefined ? details.duration_ms : now - context.startedAt
 			});
 		} catch {
 			// A rejection can itself be an object with throwing getters.
@@ -1187,18 +1192,20 @@ export class AnalyticsService {
 	}
 
 	/**
-	 * Tracks an application error without messages, stacks, logs, or paths.
+	 * Tracks a filtered technical summary and bounded script positions.
 	 * @param {unknown} error Local error or rejection.
 	 * @param {'exception'|'rejection'} [step] Source of this error.
 	 * @param {number} [line] Script line.
 	 * @param {number} [column] Script column.
+	 * @param {string} [filename] Local script URL, reduced to a generated bundle name.
 	 * @returns {void}
 	 */
 	static trackError(
 		error: unknown,
 		step: 'exception' | 'rejection' = 'exception',
 		line?: number,
-		column?: number
+		column?: number,
+		filename?: string
 	): void {
 		try {
 			if (error instanceof Error) {
@@ -1210,6 +1217,6 @@ export class AnalyticsService {
 			return;
 		}
 		this.errors = Math.min(100000, this.errors + 1);
-		this.diagnose('javascript', step, error, { line, column });
+		this.diagnose('javascript', step, error, { line, column, filename });
 	}
 }

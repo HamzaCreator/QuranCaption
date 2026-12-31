@@ -79,6 +79,8 @@ class WordAlignmentArgs {
 
 @InvokeArg
 class RecitationArgs {
+    var letters: Boolean = false
+    var madd: Boolean = false
     lateinit var root: String
     lateinit var audio: String
 }
@@ -255,8 +257,9 @@ class AndroidMediaPlugin(activity: Activity) : Plugin(activity) {
         streamingExecutor.execute {
             try {
                 val aligner = hostActivity.classLoader.loadClass("com.qurancaption.recitation.Aligner")
-                val result = aligner.getMethod("run", String::class.java, String::class.java)
-                    .invoke(null, args.root, args.audio) as String
+                val result = aligner.getMethod("run", String::class.java, String::class.java,
+                    Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                    .invoke(null, args.root, args.audio, args.letters, args.madd) as String
                 invoke.resolve(JSObject().apply { put("segmentsJson", result) })
             } catch (error: Throwable) {
                 invoke.reject((error.cause ?: error).toString())
@@ -306,6 +309,9 @@ class AndroidMediaPlugin(activity: Activity) : Plugin(activity) {
     private val callbacks = object : SurfaceHolder.Callback {
         /** Transmet la référence uniquement pendant la durée de vie du holder. */
         override fun surfaceCreated(holder: SurfaceHolder) {
+            hostActivity.getSharedPreferences("crash-reports", android.content.Context.MODE_PRIVATE)
+                .edit().putInt("previewPid", android.os.Process.myPid())
+                .putLong("previewStarted", System.currentTimeMillis()).apply()
             nativeSurface(holder.surface)
         }
 
@@ -317,6 +323,8 @@ class AndroidMediaPlugin(activity: Activity) : Plugin(activity) {
         /** Attend la libération synchrone de la swapchain avant de rendre la main. */
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             nativeSurface(null)
+            hostActivity.getSharedPreferences("crash-reports", android.content.Context.MODE_PRIVATE)
+                .edit().remove("previewPid").remove("previewStarted").apply()
         }
     }
 
@@ -1319,10 +1327,12 @@ class AndroidMediaPlugin(activity: Activity) : Plugin(activity) {
             }
             return JSObject().apply { put("uri", created.toString()) }
         }
-        require(folderName.isNullOrEmpty() || folderName == "Quran Caption" || folderName == "Video")
         val subfolder = folderName.orEmpty()
+        require(subfolder != "." && subfolder != ".." && subfolder.none { it in "<>:\"/\\|?*" || it.isISOControl() })
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), subfolder)
+            val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val folder = File(downloads, subfolder)
+            require(subfolder.isEmpty() || folder.canonicalFile.parentFile == downloads.canonicalFile)
             require(folder.isDirectory || folder.mkdirs()) { "Unable to create public Downloads" }
             val destination = createAvailableFile(folder, safeName)
             try {

@@ -75,6 +75,7 @@ import tutorial from '../../../../fixtures/projects/1774428451900961.json?raw';
 import { decodeProject, encodeProject } from '$lib/editor/session/projectFile';
 import { panelContext } from '$lib/components/projectEditor/panelContext.svelte';
 import {
+	animationFilters,
 	animationUi,
 	screenPreview
 } from '$lib/components/projectEditor/tabs/animations/animationUi.svelte';
@@ -296,6 +297,49 @@ it.each([ProjectEditorTabs.Style, ProjectEditorTabs.Animations, ProjectEditorTab
 		}
 	}
 );
+it.each([ProjectEditorTabs.Style, ProjectEditorTabs.Animations])(
+	'tracks a short mobile preview drag in %s without snapping to a limit',
+	async (tab) => {
+		const root = await openPanelFixture(tab);
+		const divider = root.querySelector<HTMLElement>('[data-testid="style-preview-resizer"]')!;
+		const start = divider.getBoundingClientRect().top;
+		const delta = Number(divider.ariaValueNow) > 46 ? -30 : 30;
+		for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+			divider.dispatchEvent(
+				new PointerEvent(type, {
+					bubbles: true,
+					pointerType: 'touch',
+					clientY: type === 'pointerdown' ? start : start + delta
+				})
+			);
+		}
+		await tick();
+		expect(divider.getBoundingClientRect().top - start).toBeCloseTo(delta, 0);
+	}
+);
+
+it.each([390, 1440])(
+	'opens and disables active style effects from the preview at %i px',
+	async (width) => {
+		const root = await openPanelFixture(ProjectEditorTabs.Style, false, width);
+		const project = globalState.currentProject!;
+		const styles = project.content.videoStyle.getStylesOfTarget('arabic');
+		styles.setStyle('text-glow-enable', true);
+		styles.setStyle('text-glow-blur', 37);
+		await tick();
+		const remove = '.applied .chip [aria-label="Remove Glow"]';
+		expect(root.querySelector('.applied .duration')).toBeNull();
+		await pressPanel(root, '.applied .chip:has([aria-label="Remove Glow"]) button:first-child');
+		expect(root.querySelector('[data-style="text-glow-blur"]')).toBeTruthy();
+		await pressPanel(root, remove);
+		expect(root.querySelector(remove)).toBeNull();
+		expect(styles.getEffectiveValue('text-glow-blur')).toBe(37);
+		expect(getProjectSession(project).history.undo()).toBe(true);
+		await tick();
+		expect(root.querySelector(remove)).toBeTruthy();
+	}
+);
+
 it('keeps desktop Glow controls aligned after a local change', async () => {
 	const root = await openPanelFixture(ProjectEditorTabs.Style, false, 1440);
 	globalState.settings!.persistentUiState.projectEditorLayout.inspectorWidth = 414;
@@ -309,7 +353,7 @@ it('keeps desktop Glow controls aligned after a local change', async () => {
 	await pressPanel(root, '[data-family="text-glow"]');
 	const blur = root.querySelector<HTMLElement>('[data-style="text-glow-blur"]')!;
 	const slider = blur.querySelector<HTMLElement>('input[type=range]')!;
-	const category = root.querySelector<HTMLElement>('[data-family="text-glow"]')!;
+	const category = root.querySelector<HTMLElement>('[data-family="text-glow"] .label')!;
 	const globalColor = getComputedStyle(category, '::after').backgroundColor;
 	const before = slider.getBoundingClientRect();
 	const height = blur.getBoundingClientRect().height;
@@ -323,7 +367,12 @@ it('keeps desktop Glow controls aligned after a local change', async () => {
 	expect(getComputedStyle(category, '::after').backgroundColor).not.toBe(globalColor);
 	expect(slider.getBoundingClientRect().left).toBeCloseTo(before.left, 0);
 	expect(slider.getBoundingClientRect().width).toBeCloseTo(before.width, 0);
+	const remove = '.applied .chip [aria-label="Remove Glow"]';
+	await pressPanel(root, remove);
+	expect(root.querySelector(remove)).toBeNull();
+	expect(styles.getEffectiveValue('text-glow-enable')).toBe(true);
 	await pressPanel(root, '.scope button');
+	expect(root.querySelector(remove)).toBeTruthy();
 	expect(getComputedStyle(category, '::after').backgroundColor).toBe(globalColor);
 });
 
@@ -916,6 +965,85 @@ it('previews Orbit without writing, applies it and undoes the scene', async () =
 	expect(crossing.checked).toBe(true);
 });
 
+it.each(['mushaf-style', 'riwayah', 'fit-text-to-box', 'max-line'] as const)(
+	'opens the setting responsible for the typography lock %s',
+	async (key) => {
+		await page.viewport(1600, 1000);
+		await prepareEditor();
+		await QPCFontProvider.loadLayout('2');
+		const project = decodeProject(JSON.parse(tutorial));
+		globalState.currentProject = project;
+		project.projectEditorState.currentTab = ProjectEditorTabs.Style;
+		selectPreviewLayer(project, 'arabic', 1410);
+		const styles = animationScope(project, 'arabic').styles!;
+		if (key === 'mushaf-style') styles.setStyle(key, 'Indopak');
+		if (key === 'riwayah') styles.setStyle(key, 'Warsh');
+		if (key === 'max-line') styles.setStyle(key, '2');
+		if (key === 'fit-text-to-box') {
+			styles.setStyle('max-height', 160);
+			styles.setStyle(key, true);
+		}
+		const { container } = render(ProjectEditor);
+		container.style.height = '100dvh';
+		await tick();
+		if (key === 'fit-text-to-box') textSelection(project).fontSizeLimit = 'box';
+		if (key === 'max-line') textSelection(project).fontSizeLimit = { lines: 2 };
+		await tick();
+		const lock = container.querySelector<HTMLButtonElement>('.dock [data-lock="' + key + '"]')!;
+		const capped = key === 'fit-text-to-box' || key === 'max-line';
+		expect(lock.textContent).toContain(capped ? 'Capped by ' : 'Locked by ');
+		expect(lock.querySelector('span')?.textContent).toBe(capped ? 'vertical_align_top' : 'lock');
+		if (key !== 'riwayah') expect(lock.title).toBeTruthy();
+		lock.click();
+		await expect
+			.poll(() =>
+				container.querySelector('[data-style="' + key + '"], [data-property="' + key + '"]')
+			)
+			.toBeTruthy();
+	}
+);
+it('opens Progressive Reading from its color lock without changing the saved color', async () => {
+	await page.viewport(1440, 900);
+	await prepareEditor();
+	await QPCFontProvider.loadLayout('2');
+	const project = decodeProject(JSON.parse(tutorial));
+	globalState.currentProject = project;
+	project.projectEditorState.currentTab = ProjectEditorTabs.Style;
+	project.projectEditorState.timeline.cursorPosition = 1410;
+	selectPreviewLayer(project, 'arabic', 1410);
+	const scope = animationScope(project, 'arabic');
+	scope.styles!.setStyle('text-color', '#f7c960');
+	applyAnimation(scope, 11, defaultAnimation(11, 21));
+	const { container } = render(ProjectEditor);
+	container.style.height = '100dvh';
+	await tick();
+	const lock = container.querySelector<HTMLButtonElement>('.dock [data-lock="animation-11"]')!;
+	expect(lock.textContent).toContain('Locked by Progressive Reading');
+	expect(container.querySelector('.dock [data-style="text-color"][inert]')).toBeTruthy();
+
+	lock.click();
+	await expect
+		.poll(() => container.querySelector('[data-slot="11"][data-variant="21"]'))
+		.toBeTruthy();
+	const colors = container.querySelectorAll<HTMLInputElement>(
+		'[data-slot="11"] input[type="color"]'
+	);
+	expect(Array.from(colors, (input) => input.value)).toEqual(['#808080', '#ffffff']);
+	expect(scope.styles!.getEffectiveValue('text-color')).toBe('#f7c960');
+
+	await pressPanel(container, '[data-slot="11"] [data-gallery]');
+	await tick();
+	const cards = Array.from(container.querySelectorAll<HTMLButtonElement>('.library .sample'));
+	const index = cards.findIndex((b) => b.textContent?.includes('Cumulative Reading'));
+	expect(index).toBeGreaterThanOrEqual(0);
+	expect(cards[index + 1].textContent).toContain('Progressive Reading');
+	await expect.poll(() => cards[index + 1].querySelector('img')?.naturalWidth).toBeGreaterThan(0);
+
+	await pressPanel(container, '.library [data-animation="11-1"]');
+	expect(getAnimation(scope, 11)).toMatchObject({ variant: 1 });
+	expect(getAnimation(scope, 11)?.additional).toBeUndefined();
+});
+
 it('previews without edits, adjusts timing and keeps the selected layer across Style and Animations', async () => {
 	await page.viewport(1100, 700);
 	await prepareEditor();
@@ -937,11 +1065,14 @@ it('previews without edits, adjusts timing and keeps the selected layer across S
 	const menu = editor.container.querySelector('.catalogue')!;
 	expect(
 		Array.from(menu.querySelectorAll<HTMLElement>('[data-studio]'), (b) => b.dataset.studio)
-	).toEqual(['0', '2', '1', '11', '12', '13', '-4', '-2', '-3', '-1']);
+	).toEqual(['0', '2', '1', '12', '13', '11', '-4', '-2', '-3', '-1']);
 	expect(menu.querySelector('[data-studio="0"]')?.ariaPressed).toBe('true');
 	await pressPanel(editor.container, '.catalogue footer [data-studio="-1"]');
 
-	const combos = editor.container.querySelectorAll<HTMLButtonElement>('.library .sample');
+	const [reading, ...combos] =
+		editor.container.querySelectorAll<HTMLButtonElement>('.library .sample');
+	expect(reading.textContent).toContain('Cumulative Reading');
+	expect(reading.querySelector('img')?.src).toContain('cumulative-reading-ar.jpg');
 	expect(combos.length).toBeGreaterThanOrEqual(combinations.length);
 	const rainfall = combinations[0];
 	const presetColor = rainfall.look['line-background-color'];
@@ -1263,7 +1394,7 @@ it.each([390, 1440])('keeps camera and word animations independent at %i px', as
 	await tick();
 	await pressPanel(container, '[data-studio="11"]');
 	const grid = container.querySelector<HTMLElement>('.library .cards')!;
-	expect(grid.querySelectorAll('.sample')).toHaveLength(21);
+	expect(grid.querySelectorAll('.sample')).toHaveLength(22);
 	expect(getComputedStyle(grid).gridTemplateColumns.split(' ')).toHaveLength(3);
 	expect(grid.querySelector('.none')).toBeNull();
 	expect(container.querySelector('.library .limit')).toBeNull();
@@ -1299,7 +1430,8 @@ it.each([390, 1440])('keeps camera and word animations independent at %i px', as
 	expect(container.querySelector('.stack .chip:first-child button')?.ariaPressed).toBe('true');
 	if (width === 390) await pressPanel(container, '.studio-title .back');
 	const track = globalState.getSubtitleTrack;
-	const id = track.clips[0].id;
+	// The first clip is already selected, so another click on it would deselect it.
+	const id = track.clips[1].id;
 	if (width === 390) selectTimelineClip(track, id, false, false, edition);
 	else
 		await userEvent.click(
@@ -1328,6 +1460,36 @@ it.each([390, 1440])('keeps camera and word animations independent at %i px', as
 	expect(getProjectSession(project).history.undo()).toBe(true);
 	await tick();
 	expect(container.querySelectorAll(chips)).toHaveLength(1);
+});
+
+it('opens anti-collision from an empty Arabic inspector search without changing styles', async () => {
+	await page.viewport(1280, 800);
+	await prepareEditor();
+	const project = decodeProject(JSON.parse(tutorial));
+	globalState.currentProject = project;
+	project.projectEditorState.currentTab = ProjectEditorTabs.Style;
+	const { container } = render(ProjectEditor);
+	await tick();
+	await pressPanel(container, '[data-studio="essentials"]');
+	const history = getProjectSession(project).history;
+	const before = history.mutation;
+	const search = container.querySelector<HTMLInputElement>('.studio-search input')!;
+	search.value = 'anti';
+	search.dispatchEvent(new Event('input', { bubbles: true }));
+	await tick();
+	const inspector = container.querySelector('.style-settings-scroll')!;
+	expect(inspector.textContent).toContain('No styles match');
+	expect(inspector.querySelector('h3')?.textContent?.trim()).toBe('Suggestions');
+	const result = inspector.querySelector<HTMLButtonElement>(
+		'[data-result="style:anti-collision"]'
+	)!;
+	const icon = result.querySelector('.material-icons-outlined')!;
+	expect(
+		Math.abs(icon.getBoundingClientRect().left - search.getBoundingClientRect().left)
+	).toBeLessThan(3);
+	result.click();
+	await expect.poll(() => container.querySelector('[data-style="anti-collision"]')).toBeTruthy();
+	expect(history.mutation).toBe(before);
 });
 
 it('keeps conditional Quran controls reachable from text search on Video', async () => {
@@ -1371,6 +1533,56 @@ it('keeps conditional Quran controls reachable from text search on Video', async
 	expect(result.disabled).toBe(false);
 	result.click();
 	await expect.poll(() => container.querySelector('[data-style="riwayah"]')).toBeTruthy();
+	const link = '[data-style="verse-number-use-translation-color"]';
+	expect(container.querySelector(link)).toBeNull();
+	await pressPanel(container, '[data-target="translation"]');
+	await pressPanel(container, '[data-studio="quran"]');
+	expect(container.querySelector(link)).toBeTruthy();
+});
+
+it('labels the source tab from speech without counting quotations or changing the content tabs', async () => {
+	const root = await openPanelFixture(ProjectEditorTabs.Style, true, 1440);
+	const source = root.querySelector('[data-target="arabic"]')!;
+	expect(source.textContent?.trim()).toBe('Source text');
+	globalState.getSpeechTrack.clips = [new SpeechClip(0, 2000, 'السلام عليكم ورحمة الله وبركاته')];
+	await tick();
+	expect(source.textContent?.trim()).toBe('Arabic');
+	globalState.getSpeechTrack.clips = [
+		new SpeechClip(0, 2000, [
+			citationPart('السلام عليكم ورحمة الله وبركاته'.repeat(10)),
+			quranPart({ surah: 1, verse: 1, startWord: null, endWord: null }),
+			textPart('Bonjour tout le monde, nous allons parler de la prière')
+		])
+	];
+	await tick();
+	expect(source.textContent?.trim()).toBe('French');
+	expect(root.querySelector('.style-panel-tab')?.textContent).toContain('Normal text');
+	globalState.currentProject!.detail.audioLanguage = 'en';
+	await tick();
+	expect(source.textContent?.trim()).toBe('English');
+});
+
+it('offers independent decorative brackets on Speech Quran translations', async () => {
+	const root = await openPanelFixture(ProjectEditorTabs.Style, true, 1440);
+	const content = globalState.currentProject!.content;
+	const edition = new Edition('fr', 'French', 'Test', 'French', 'ltr', '', '', '', '');
+	content.videoStyle.styles.push(
+		...(await content.videoStyle.prepareSpeechStylesForEdition(edition))
+	);
+	content.projectTranslation.addedTranslationEditions = [edition];
+	await tick();
+	await pressPanel(root, '[data-target="translation"]');
+	await pressPanel(root, '.style-panel-tab:nth-child(2)');
+	await pressPanel(root, '[data-studio="quran"]');
+	await pressPanel(root, '.style-control-groups details:last-child summary');
+	await expect
+		.poll(() => root.querySelector('[data-style="show-decorative-brackets"]'))
+		.toBeTruthy();
+	const style = '[data-style="decorative-brackets-font-family"]';
+	expect(root.querySelector(style)).toBeTruthy();
+	content.videoStyle.getStylesOfTarget('French-quran').setStyle('show-decorative-brackets', false);
+	await tick();
+	expect(root.querySelector(style)).toBeNull();
 });
 
 it('links each style to its animations without a reverse shortcut', async () => {
@@ -1544,7 +1756,7 @@ it('stacks word animations, toggles individual cards and clears only the current
 	const cards = Array.from(
 		container.querySelectorAll<HTMLButtonElement>('.library .cards .sample')
 	);
-	expect(cards).toHaveLength(21);
+	expect(cards).toHaveLength(22);
 	expect(cards[0].dataset.animation).toBe('11-14');
 	expect(container.querySelectorAll('.library .cards')).toHaveLength(1);
 	expect(container.querySelectorAll('.library .tile .style-info-trigger')).toHaveLength(1);
@@ -1569,7 +1781,9 @@ it('stacks word animations, toggles individual cards and clears only the current
 			card.getBoundingClientRect().top + card.clientTop
 		);
 		expect(strip.querySelector('img')?.src).toContain(
-			'/styles/animations/' + card.dataset.animation + '-ar.jpg'
+			'/styles/animations/' +
+				(card.dataset.animation === '11-21' ? 'cumulative-reading' : card.dataset.animation) +
+				'-ar.jpg'
 		);
 	}
 	const clip = project.content.timeline.getRecitationTrack().clips[0] as SubtitleClip;
@@ -1988,6 +2202,44 @@ it.each([ProjectEditorTabs.VideoEditor, ProjectEditorTabs.Style, ProjectEditorTa
 		}
 	}
 );
+it.each([
+	[1440, false],
+	[390, true]
+] as const)('chooses custom text direction in the style inspector at %i', async (width, speech) => {
+	const root = await openPanelFixture(ProjectEditorTabs.Style, speech, width);
+	const project = globalState.currentProject!;
+	const { prepare, rank, reveal, requirement } = await import(
+		'$lib/components/shell/search/navigate'
+	);
+	const { entries, index } = prepare('en', width === 390, speech);
+	const [card] = rank('custom text direction', entries, index);
+	expect(card.id).toBe('style:custom-text-direction');
+	expect(requirement(card)).toBeTruthy();
+	project.content.videoStyle.addCustomClip(0, 5000, 'محمد عبد الحليم');
+	const clip = project.content.timeline.getCustomClipTrack()!.clips.at(-1)!;
+	selectPreviewLayer(project, 'custom:' + clip.id, 1000);
+	await tick();
+	expect(requirement(card)).toBe('');
+	expect(await reveal(card)).toBe(true);
+	const selector = '[data-style="custom-text-direction"] button[aria-haspopup="menu"]';
+	const button = root.querySelector<HTMLButtonElement>(selector)!;
+	expect(button.getAttribute('aria-label')).toBe('Text Direction Automatic');
+	for (const [value, label] of [
+		['ltr', 'Left to right'],
+		['rtl', 'Right to left'],
+		['auto', 'Automatic']
+	]) {
+		await pressPanel(root, selector);
+		await pressPanel(document.body, '[data-value="' + value + '"]');
+		await expect.poll(() => button.textContent).toContain(label);
+		const row = nativeCaptions(project, 30, [1000, 1001])[0].rows.find(
+			(row) => row.id === 'custom:' + clip.id
+		);
+		expect(row?.styles['custom-text-direction']).toBe(value);
+		expect(root.querySelector<HTMLInputElement>('[data-style="text"] input')?.dir).toBe(value);
+	}
+});
+
 it('inserts Quran tags at the selected custom text and filters format shortcuts', async () => {
 	await page.viewport(1190, 790);
 	await prepareEditor();
@@ -2782,6 +3034,16 @@ it.each([390, 1440])(
 		project.projectEditorState.currentTab = ProjectEditorTabs.Animations;
 		await tick();
 		const previous = textSelection(project).layer;
+		const buttons = root.querySelectorAll('.catalogue .motions button');
+		expect(buttons[5].textContent).toContain('Word by Word Animation');
+		const rows = Array.from(buttons, (button) => button.getBoundingClientRect());
+		if (width === 390) {
+			expect(rows[0].top).toBe(rows[2].top);
+			expect(rows[3].top).toBeGreaterThan(rows[2].top);
+			expect(rows[3].top).toBe(rows[4].top);
+			expect(rows[5].width).toBeCloseTo(rows[4].right - rows[3].left, 0);
+		}
+		expect(rows[5].top).toBeGreaterThan(rows[4].top);
 		await pressPanel(root, '[data-target="global"]');
 		await pressPanel(root, '[data-studio="11"]');
 		expect(textSelection(project).layer).toBe(previous);
@@ -4380,6 +4642,61 @@ it.each([
 	}
 });
 
+it('returns to the mobile catalogue when switching between Style and Animations', async () => {
+	const root = await openPanelFixture(ProjectEditorTabs.Style);
+	const state = globalState.currentProject!.projectEditorState;
+	state.stylesEditor.compactAnimationTimeline = true;
+	for (const tab of ['Animations', 'Style', 'Style']) {
+		await pressPanel(root, '[data-studio-timeline]');
+		expect(root.querySelector('.timeline-area.invisible')).toBeNull();
+		await pressPanel(root, '[data-tab][title="' + tab + '"]');
+		expect(root.querySelector('.timeline-area.invisible')).toBeTruthy();
+		expect(root.querySelector('.catalogue .items')).toBeTruthy();
+	}
+});
+
+it.each([ProjectEditorTabs.Style, ProjectEditorTabs.Animations])(
+	'keeps one toolbar below the mobile preview while browsing %s',
+	async (tab) => {
+		const root = await openPanelFixture(tab);
+		await new Promise(requestAnimationFrame);
+		await new Promise(requestAnimationFrame);
+		const style = tab === ProjectEditorTabs.Style;
+		const search = root.querySelector<HTMLInputElement>('.catalogue input[type=search]')!;
+		const top = search.getBoundingClientRect().top;
+		await pressPanel(root, style ? '[data-studio="essentials"]' : '[data-studio="0"]');
+		await new Promise(requestAnimationFrame);
+		expect(root.querySelector('.studio-title')).toBeTruthy();
+		expect(root.querySelectorAll('.panel-start input[type=search]')).toHaveLength(1);
+		expect(root.querySelector('.catalogue input')).toBe(search);
+		expect(search.getBoundingClientRect().top).toBeCloseTo(top);
+		expect(top).toBeGreaterThan(
+			root.querySelector('.preview-area')!.getBoundingClientRect().bottom
+		);
+		expect(root.querySelector('.style-tools .modes')).toBeNull();
+		const timeline = root.querySelector<HTMLButtonElement>('.catalogue [data-studio-timeline]')!;
+		expect(timeline.textContent).toContain('Timeline');
+		const [icon, label] = timeline.querySelectorAll('span');
+		expect(label.getBoundingClientRect().left).toBeGreaterThan(icon.getBoundingClientRect().right);
+		expect(root.querySelector('.catalogue .layers')).toBeTruthy();
+		const styles = globalState.getStylesState;
+		await userEvent.fill(search, 'fade');
+		expect(style ? styles.searchQuery : animationFilters(globalState.currentProject!).query).toBe(
+			'fade'
+		);
+		await userEvent.fill(search, '');
+		await pressPanel(root, '.catalogue .presets');
+		expect(root.querySelector('.catalogue .presets')?.ariaPressed).toBe('true');
+		await new Promise(requestAnimationFrame);
+		expect(search.getBoundingClientRect().top).toBeCloseTo(top);
+		await page.viewport(360, 780);
+		await new Promise(requestAnimationFrame);
+		const toolbar = root.querySelector('.catalogue header')!;
+		expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth);
+		expect(search.getBoundingClientRect().width).toBeGreaterThan(50);
+	}
+);
+
 it.each([ProjectEditorTabs.Style, ProjectEditorTabs.Animations])(
 	'shows mobile scope only for selected clips in %s',
 	async (tab) => {
@@ -4388,23 +4705,18 @@ it.each([ProjectEditorTabs.Style, ProjectEditorTabs.Animations])(
 		const track = project.content.timeline.getSubtitleTrack();
 		selectTimelineClip(track, null);
 		const bar = root.querySelector<HTMLElement>('.style-tools')!;
-		const label = bar.querySelector('strong')!.textContent;
-		expect(bar.querySelector('[data-studio-timeline]')?.textContent).toContain('Timeline');
-		expect(bar.querySelector('.layers')?.textContent).toContain('Layers');
-		expect(
-			bar.querySelector('[data-studio-timeline] span')!.getBoundingClientRect().width
-		).toBeGreaterThan(0);
+		const toolbar = root.querySelector<HTMLElement>('.catalogue header')!;
+		const width = toolbar.querySelector('input')!.getBoundingClientRect().width;
 		await pressPanel(
 			root,
 			tab === ProjectEditorTabs.Style ? '[data-studio="layout"]' : '[data-studio="11"]'
 		);
-		expect(bar.querySelector('strong')?.textContent).toBe(label);
-		expect(bar.querySelector('.back')).toBeNull();
-		await pressPanel(bar, '.layers');
-		expect(bar.querySelector('.layers')?.ariaPressed).toBe('true');
-		await pressPanel(bar, '[data-studio-timeline]');
-		expect(bar.querySelector('[data-studio-timeline]')?.ariaPressed).toBe('true');
-		expect(bar.querySelector('.layers')?.ariaPressed).toBe('false');
+		await pressPanel(toolbar, '.layers');
+		expect(project.projectEditorState.videoPreview.showLayers).toBe(true);
+		await pressPanel(toolbar, '[data-studio-timeline]');
+		expect(toolbar.querySelector('.mode[aria-label="Back"]')).toBeTruthy();
+		expect(toolbar.querySelector('.layers')?.ariaPressed).toBe('false');
+		expect(toolbar.querySelector('input')!.getBoundingClientRect().width).toBeCloseTo(width);
 		expect(project.projectEditorState.videoPreview.showLayers).toBe(false);
 		expect(bar.querySelector('.scope')).toBeNull();
 		selectTimelineClip(track, track.clips[0].id);
@@ -4419,22 +4731,21 @@ it.each([ProjectEditorTabs.Style, ProjectEditorTabs.Animations])(
 		);
 		await pressPanel(bar, '.scope button');
 		expect(textClipIds(project, 'arabic')).toEqual([]);
-		await pressPanel(bar, '[data-studio-timeline]');
+		await pressPanel(toolbar, '.mode[aria-label="Back"]');
 		expect(root.querySelector('.style-selection-context')).toBeNull();
 		await pressPanel(bar, '.scope button:last-child');
 		expect(root.querySelector('.style-selection-context')).toBeNull();
 		expect(bar.querySelector('.scope button:last-child')?.ariaPressed).toBe('true');
 		expect(textClipIds(project, 'arabic')).toEqual([track.clips[0].id]);
-		await pressPanel(root, '.studio-title .back');
-		expect(root.querySelector('.catalogue')).toBeTruthy();
+		expect(root.querySelector('.catalogue .items')).toBeTruthy();
 		expect(root.querySelector('.catalogue [data-studio][aria-pressed=true]')).toBeNull();
 		await pressPanel(root, '[data-family="background"]');
-		expect(root.querySelector('.catalogue')).toBeNull();
+		expect(root.querySelector('.catalogue .items')).toBeNull();
 		await pressPanel(root, '[data-tab][aria-current=page]');
-		expect(root.querySelector('.catalogue')).toBeTruthy();
+		expect(root.querySelector('.catalogue .items')).toBeTruthy();
 		expect(root.querySelector('.catalogue [data-family][aria-pressed=true]')).toBeNull();
 		expect(textClipIds(project, 'arabic')).toEqual([track.clips[0].id]);
-		await pressPanel(bar, '[data-studio-timeline]');
+		await pressPanel(toolbar, '[data-studio-timeline]');
 		await pressPanel(root, 'nav.timeline-toolbar.mobile [aria-label="Clear selection" i]');
 		expect(bar.querySelector('.scope')).toBeNull();
 	}
@@ -4458,10 +4769,9 @@ it('keeps mobile style and animation libraries reachable across selection and ro
 	);
 	await pressPanel(container, '[data-studio="video"]');
 	expect(container.querySelector('[data-category="general"]')).toBeTruthy();
-	await pressPanel(container, '.style-tools .layers');
+	await pressPanel(container, '.catalogue .mode.layers');
 	expect(container.querySelector('.settings .layers')).toBeTruthy();
-	await pressPanel(container, '.style-tools .layers');
-	await pressPanel(container, '.studio-title .back');
+	await pressPanel(container, '.catalogue .mode[aria-label="Back"]');
 	await pressPanel(container, '[data-target="arabic"]');
 	for (const id of ['layout', 'quran', 'essentials']) {
 		await pressPanel(container, '[data-studio="' + id + '"]');
@@ -4505,8 +4815,7 @@ it('keeps mobile style and animation libraries reachable across selection and ro
 	await pressPanel(timelineNav, 'button[aria-label="Select all" i]');
 	expect(globalState.selectedStyleSubtitles.length).toBeGreaterThan(0);
 	expect(container.querySelector('.style-tools .scope')).toBeTruthy();
-	await pressPanel(container, '[data-studio-timeline]');
-	await pressPanel(container, '.studio-title .back');
+	await pressPanel(container, '.catalogue .mode[aria-label="Back"]');
 	await pressPanel(container, '[data-studio="elements"]');
 	await tick();
 	expect(container.querySelectorAll('.elements .pick')).toHaveLength(7);
@@ -4538,6 +4847,23 @@ it('keeps mobile style and animation libraries reachable across selection and ro
 	for (const section of container.querySelectorAll('.style-tools, .library, .style-editor')) {
 		expect(section.scrollWidth).toBeLessThanOrEqual(section.clientWidth + 1);
 	}
+});
+
+it('keeps the underline position automatic until a manual offset is selected', async () => {
+	await prepareEditor();
+	globalState.currentProject = decodeProject(JSON.parse(tutorial));
+	const editor = wordEditor(globalState.currentProject);
+	editor.brush = { ...editor.brush, underline: true };
+	const { container } = render(WordInspector);
+	const field = container.querySelector('.numeric')!;
+	expect(field.querySelector('button')!.textContent?.trim()).toBe('Auto');
+	await userEvent.click(field.querySelector('button')!);
+	const offset = container.querySelector<HTMLInputElement>('.numeric input[type=number]')!;
+	await userEvent.fill(offset, '0');
+	expect(editor.brush.appearance?.offset).toBe(0);
+	await userEvent.click(field.querySelector('button')!);
+	expect(editor.brush.appearance?.offset).toBeUndefined();
+	expect(field.querySelector('button')!.textContent?.trim()).toBe('Auto');
 });
 
 it('saves, reorders and deletes global word presets across projects', async () => {
@@ -4605,6 +4931,46 @@ it('saves, reorders and deletes global word presets across projects', async () =
 	expect(first.isConnected).toBe(false);
 	await userEvent.click(second);
 	expect(wordEditor(other).brush).toEqual(editor.brush);
+});
+
+it('opens Word styles from Speech Quran and citation tabs and edits source and translated words', async () => {
+	const root = await openPanelFixture(ProjectEditorTabs.Style, true, 1440);
+	const project = globalState.currentProject!;
+	const { videoStyle, projectTranslation } = project.content;
+	const edition = new Edition('fr', 'French', 'Test', 'French', 'ltr', '', '', '', '');
+	videoStyle.styles.push(...(await videoStyle.prepareSpeechStylesForEdition(edition)));
+	projectTranslation.addedTranslationEditions = [edition];
+	projectTranslation.versesTranslations.French = { '1:1': 'Au nom de Dieu' };
+	const verse = quranPart({ surah: 1, verse: 1, startWord: null, endWord: null });
+	const quote = citationPart('Example');
+	const parts = [textPart('Intro'), verse, quote];
+	const tr = new SpeechTranslation(parts, 'reviewed');
+	tr.textPart(quote.id).text = 'Exemple';
+	const clip = new SpeechClip(0, 4000, parts, { French: tr });
+	globalState.getSpeechTrack.clips = [clip];
+	await tick();
+	for (const [layer, part, tab] of [
+		['arabic', verse.id, 2],
+		['French', quote.id, 3]
+	] as const) {
+		await pressPanel(
+			root,
+			layer === 'arabic' ? '[data-target="arabic"]' : '[data-target="translation"]'
+		);
+		await pressPanel(root, '[data-studio="essentials"]');
+		await pressPanel(root, '.style-panel-tab:nth-child(' + tab + ')');
+		await pressPanel(root, '[data-studio="word-by-word-highlight"]');
+		expect(root.querySelector('[data-word-inspector]')).toBeTruthy();
+		await pressPanel(root, '[data-word-tools] button[aria-label="List"]');
+		const key = JSON.stringify([clip.id, layer, part, 0]);
+		const selector = '[data-word="' + CSS.escape(key) + '"]';
+		await expect.poll(() => root.querySelector(selector)).toBeTruthy();
+		await pressPanel(root, selector);
+		expect(readWord(project, key)?.color).toBe('#ff5252');
+		expect(readWord(decodeProject(encodeProject(project)), key)?.color).toBe('#ff5252');
+		getProjectSession(project).history.undo();
+		expect(readWord(project, key)?.color).toBeFalsy();
+	}
 });
 
 it('paints across subtitle rows without seeking and erases only the selected word', async () => {
@@ -4890,6 +5256,56 @@ it('translations desk advances only after the current subtitle or whole verse is
 	expect(second.status).toBe('automatically trimmed');
 });
 
+it('scrolls through 779 translations without resize errors or blank passages', async () => {
+	await page.viewport(1536, 816);
+	await prepareEditor();
+	await QPCFontProvider.loadLayout('2');
+	const data = JSON.parse(tutorial);
+	delete data.preferences.translationsEditor.filters;
+	const track = data.content.timeline.tracks[1];
+	track.clips = Array.from({ length: 779 }, (_, i) => {
+		const clip = structuredClone(track.clips[i % 8]);
+		const shift = Math.floor(i / 8) * 48000;
+		return {
+			...clip,
+			id: 10000 + i,
+			startTime: clip.startTime + shift,
+			endTime: clip.endTime + shift
+		};
+	});
+	const project = decodeProject(data);
+	globalState.currentProject = project;
+	project.projectEditorState.currentTab = ProjectEditorTabs.Translations;
+	const errors: string[] = [];
+	/** @param {ErrorEvent} event Erreur de la WebView. @returns {void} */
+	function record(event: ErrorEvent): void {
+		errors.push(event.message);
+	}
+	window.addEventListener('error', record);
+	try {
+		const root = render(ProjectEditor).container;
+		root.style.height = '100dvh';
+		await tick();
+		const pane = root.querySelector<HTMLElement>('#translations-workspace .passages')!;
+		await expect.poll(() => pane.scrollHeight).toBeGreaterThan(100000);
+		for (const position of [0.12, 0.41, 0.55, 0.85, 0.98, 0.22, 0]) {
+			pane.scrollTop = pane.scrollHeight * position;
+			for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+			const top = pane.getBoundingClientRect().top;
+			const visible = [...pane.querySelectorAll('[data-translation-clip-id]')].some((card) => {
+				const rect = card.getBoundingClientRect();
+				return (
+					rect.top < top + (2 * pane.clientHeight) / 3 && rect.bottom > top + pane.clientHeight / 3
+				);
+			});
+			expect(visible).toBe(true);
+		}
+		expect(errors).toEqual([]);
+	} finally {
+		window.removeEventListener('error', record);
+	}
+});
+
 it('translations desk uses the same passages in continuous and focus', async () => {
 	await page.viewport(1440, 910);
 	await prepareEditor();
@@ -5144,7 +5560,45 @@ it('translations desk uses the same passages in continuous and focus', async () 
 	expect(root.querySelectorAll('.entry')).toHaveLength(2);
 	const flag = button('.list button[aria-label="Translation issues"]');
 	expect(flag.querySelector('bdi')?.textContent?.trim()).toBe('2');
+	filters.rangeFilter = '';
+	const translation = first.translations[en.name];
+	const status = translation.status;
+	translation.status = 'reviewed';
+	await tick();
+	expect(getComputedStyle(flag).color).toBe('rgb(248, 81, 73)');
+	expect(root.querySelector('.focused .card.reviewed')).toBeTruthy();
 	flag.click();
+	await tick();
+	expect(getComputedStyle(flag).color).not.toBe('rgb(248, 81, 73)');
+	const warning = button('.focused .card .issue');
+	expect(warning.closest('.card')?.classList.contains('reviewed')).toBe(false);
+	await userEvent.hover(warning);
+	const issueTooltip = document.getElementById(warning.getAttribute('aria-describedby')!)!;
+	expect(issueTooltip.matches('[role="tooltip"]:popover-open')).toBe(true);
+	expect(issueTooltip.textContent).toContain('Unassigned words');
+	expect(issueTooltip.querySelector('span')?.textContent).toBe('Click the triangle to ignore');
+	expect(getComputedStyle(issueTooltip).textAlign).toBe('center');
+	const header = warning.closest('header')!;
+	const entry = root.querySelector('.entry .alert')!.closest('.entry')!;
+	const headerHeight = header.getBoundingClientRect().height;
+	const entryHeight = entry.getBoundingClientRect().height;
+	expect(getComputedStyle(warning).color).toBe('rgb(248, 81, 73)');
+	warning.click();
+	await tick();
+	expect(flag.querySelector('bdi')?.textContent?.trim()).toBe('0');
+	expect(root.querySelector('.focused .card .issue')).toBeNull();
+	expect(header.getBoundingClientRect().height).toBe(headerHeight);
+	expect(entry.getBoundingClientRect().height).toBe(entryHeight);
+	expect(translation.status).toBe('reviewed');
+	const reopened = decodeProject(JSON.parse(JSON.stringify(encodeProject(project))));
+	const saved = reopened.content.timeline.getRecitationTrack().clips.find((c) => c.id === first.id);
+	expect(saved instanceof SubtitleClip && saved.translations[en.name].ignoredIssues).toHaveLength(
+		1
+	);
+	expect(history.undo()).toBe(true);
+	await tick();
+	expect(flag.querySelector('bdi')?.textContent?.trim()).toBe('2');
+	translation.status = status;
 	await tick();
 	expect(history.undo()).toBe(true);
 	await tick();
@@ -5156,7 +5610,7 @@ it('translations desk uses the same passages in continuous and focus', async () 
 	expect(root.querySelector('.banner')?.textContent).toMatch(
 		/Translation issues\s+1\s+Subtitles including context\s+2/
 	);
-	expect(root.querySelector('.entry [title="AI error"]')).toBeTruthy();
+	expect(root.querySelector('.entry [role="tooltip"]')?.textContent?.trim()).toBe('AI error');
 	neighbor.status = 'to review';
 	filters.rangeFilter = '';
 	await tick();
@@ -5994,12 +6448,50 @@ it('keeps the end handle under the pointer during a drag in fit mode', async () 
 	expect(frameBox.right).toBeLessThan(rail.getBoundingClientRect().right);
 	for (const handle of rail.querySelectorAll<HTMLButtonElement>('[data-edge]')) {
 		const box = handle.getBoundingClientRect();
-		const range = handle.hasAttribute('data-skip') ? skipBox : frameBox;
-		expect(box.height).toBe(rail.getBoundingClientRect().height);
-		if (handle.dataset.edge === 'start') expect(box.right).toBeCloseTo(range.left, 0);
-		else expect(box.left).toBeCloseTo(range.right, 0);
+		const start = handle.dataset.edge === 'start';
+		if (handle.hasAttribute('data-skip')) {
+			expect(box.top).toBeGreaterThan(skipBox.top);
+			expect(box.bottom).toBeLessThan(skipBox.bottom);
+			if (start) expect(box.left).toBeCloseTo(skipBox.left, 0);
+			else expect(box.right).toBeCloseTo(skipBox.right, 0);
+		} else {
+			expect(box.height).toBe(rail.getBoundingClientRect().height);
+			if (start) expect(box.right).toBeCloseTo(frameBox.left, 0);
+			else expect(box.left).toBeCloseTo(frameBox.right, 0);
+		}
 	}
 	expect(container.querySelector('.fit')?.ariaPressed).toBe('true');
+
+	// La lecture a pu déplacer la vue depuis le dernier zoom manuel.
+	const tracks = container.querySelector<HTMLElement>('#timeline')!;
+	container.querySelector<HTMLButtonElement>('.zoom button:last-child')!.click();
+	await new Promise(requestAnimationFrame);
+	tracks.scrollLeft = 50;
+	tracks.dispatchEvent(new Event('scroll'));
+	const skipEnd = rail.querySelector<HTMLButtonElement>('[data-skip="0"][data-edge=end]')!;
+	vi.spyOn(rail, 'setPointerCapture').mockImplementation(() => {});
+	skipEnd.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 500 }));
+	rail.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 540 }));
+	await tick();
+	expect(opts.skipRanges[0].endTime).toBeGreaterThan(5000);
+	expect(tracks.scrollLeft).toBe(50);
+	rail.dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true }));
+	await new Promise(requestAnimationFrame);
+	expect(tracks.scrollLeft).toBe(50);
+
+	opts.skipRanges.unshift({ startTime: 1500, endTime: 2000 });
+	await tick();
+	const cut = rail.querySelectorAll('.cut:not(.outside)')[1].getBoundingClientRect();
+	const clientX = cut.left + cut.width / 2;
+	const clientY = cut.top + cut.height / 2;
+	document
+		.elementFromPoint(clientX, clientY)!
+		.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, button: 2, clientX, clientY }));
+	await tick();
+	const remove = document.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+	expect(remove.textContent).toContain('Remove skip');
+	remove.click();
+	expect(opts.skipRanges).toEqual([{ startTime: 1500, endTime: 2000 }]);
 });
 it('a 5 px drag moves a proportionally reduced divider by 5 px', async () => {
 	await page.viewport(1024, 800);
@@ -6262,7 +6754,7 @@ it.each([1440, 390])(
 		expect(history.undo()).toBe(true);
 		await tick();
 		expect(project.content.screenEffects[id].end).toBeNull();
-		await pressPanel(root, '.style-tools .layers');
+		await pressPanel(root, '.modes .mode.layers');
 		await tick();
 		const fxRow = root.querySelector<HTMLButtonElement>('[data-layer="' + id + '"] .name');
 		expect(fxRow).toBeTruthy();
@@ -6360,6 +6852,55 @@ async function openPanelFixture(
 	await tick();
 	return container;
 }
+
+it.each([390, 1440])(
+	'marks missing words and verses in red from subtitle tools at %i',
+	async (width) => {
+		const root = await openPanelFixture(ProjectEditorTabs.SubtitlesEditor, false, width);
+		const project = globalState.currentProject!;
+		const track = project.content.timeline.getRecitationTrack();
+		track.clips = [
+			new SubtitleClip(0, 1000, 112, 1, 0, 0, 'قل', [], false, false),
+			new SubtitleClip(1000, 2000, 112, 1, 2, 3, 'الله أحد', [], false, true),
+			new SubtitleClip(2000, 3000, 112, 3, 0, 3, 'لم يلد ولم يولد', [], true, true),
+			new SubtitleClip(3000, 4000, 112, 4, 0, 1, 'ولم يكن', [], false, false)
+		];
+		const [first, second] = globalState.getSubtitleClips;
+		first.hasBeenVerified = true;
+		second.needsLongReview = true;
+		const { prepare, rank, reveal } = await import('$lib/components/shell/search/navigate');
+		const { entries, index } = prepare('en', width === 390, false);
+		const [card] = rank('missing verses', entries, index);
+		expect(card.id).toBe('editor.captionDesk.gaps');
+		expect(await reveal(card)).toBe(true);
+		const button = Array.from(root.querySelectorAll<HTMLButtonElement>('button.action')).find(
+			(el) => el.textContent?.includes(card.title)
+		)!;
+		track.locked = true;
+		await tick();
+		expect(button.disabled).toBe(true);
+		track.locked = false;
+		await tick();
+		const before = encodeProject(project).content;
+		expect(first.needsCoverageReview).toBe(false);
+		button.click();
+		await expect.poll(() => first.needsCoverageReview).toBe(true);
+		expect(globalState.getSubtitleClips.map((c) => c.needsCoverageReview)).toEqual([
+			true,
+			true,
+			true,
+			false
+		]);
+		expect(first.hasBeenVerified).toBe(false);
+		expect(second.needsLongReview).toBe(true);
+		if (width === 1440)
+			expect(
+				root.querySelector('[data-subtitle-id="' + first.id + '"].ai-coverage-gap')
+			).toBeTruthy();
+		expect(getProjectSession(project).history.undo()).toBe(true);
+		expect(encodeProject(project).content).toEqual(before);
+	}
+);
 
 it('keeps the active timing draft when search targets another tab', async () => {
 	const root = await openPanelFixture(ProjectEditorTabs.SubtitlesEditor, false, 1440);
@@ -6865,6 +7406,47 @@ it('compact panels cancel touch previews and reopen a screen effect without a se
 	expect(Object.keys(project.content.screenEffects)).toHaveLength(1);
 });
 
+it.each([390, 1440])('offers track and project audio normalization at %i px', async (width) => {
+	const root = await openPanelFixture(ProjectEditorTabs.VideoEditor, false, width);
+	const project = globalState.currentProject!;
+	const audio = project.content.timeline.getMediaTrack(TrackType.Audio);
+	audio.name = 'Narration';
+	const clip = audio.clips[0]!;
+	await tick();
+	for (const selector of [
+		'.track-left-part[aria-label="Narration"]',
+		'[data-edit-clip="' + clip.id + '"]'
+	]) {
+		await expect.poll(() => root.querySelector(selector)).toBeTruthy();
+		root
+			.querySelector(selector)!
+			.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+		await tick();
+		await pressPanel(document.body, '.branch:has([aria-label="Normalize audio"]) [role=menuitem]');
+		const items = document.querySelectorAll<HTMLButtonElement>('.branch ul [role=menuitem]');
+		expect(Array.from(items, (item) => item.textContent?.trim())).toEqual([
+			'This track',
+			'All audio tracks'
+		]);
+		items[0].click();
+		await tick();
+	}
+	if (width === 1440) {
+		await pressPanel(root, '.effects button[aria-haspopup=menu]');
+		expect(document.querySelector('.context-menu')?.textContent).toContain('This track');
+		await pressPanel(document.body, '.context-menu [role=menuitem]', 1);
+	}
+	const tools = render(TitleBarTools).container;
+	await pressPanel(tools, '#tools-popover-button');
+	const button = Array.from(
+		tools.querySelectorAll<HTMLButtonElement>('#tools-popover button')
+	).find((b) => b.textContent?.includes('Normalize audio'))!;
+	button.click();
+	await tick();
+	expect(document.querySelector('.context-menu')?.textContent).toContain('Narration');
+	expect(document.querySelector('.context-menu')?.textContent).toContain('All audio tracks');
+});
+
 it('keeps the tools menu inside a small viewport when resized', async () => {
 	await page.viewport(440, 768);
 	await prepareEditor();
@@ -7044,6 +7626,10 @@ it.each([
 				String(speech)
 			);
 			await userEvent.keyboard('{Escape}');
+			if (!speech) {
+				await ask('local aligner update', 'editor.localTimingTitle');
+				await userEvent.keyboard('{Escape}');
+			}
 			await ask('chroma key', 'editor.nativePreview.key');
 			expect(document.querySelector('#feature-0')?.getAttribute('aria-disabled')).toBe('true');
 			await userEvent.keyboard('{Escape}');

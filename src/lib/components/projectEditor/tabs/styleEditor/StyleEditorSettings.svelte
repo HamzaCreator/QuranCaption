@@ -15,6 +15,7 @@
 	import ModalManager from '$lib/components/modals/ModalManager';
 	import EmptySearch from '../EmptySearch.svelte';
 	import EffectResults from './EffectResults.svelte';
+	import StyleSearchResults from './StyleSearchResults.svelte';
 	import LibraryHeader from './LibraryHeader.svelte';
 	import StyleLibrary from './StyleLibrary.svelte';
 
@@ -27,9 +28,7 @@
 		inspector,
 		textClipIds,
 		textStyle,
-		isSubtitleLayer,
-		textSelection,
-		usesTimelineSelection
+		isSubtitleLayer
 	} from '$lib/editor/selection/textSelection.svelte';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import PresetLibrary from './presets/components/PresetLibrary.svelte';
@@ -53,6 +52,7 @@
 
 	let {
 		navigation = false,
+		modes,
 		layer,
 		layout,
 		layoutMatches,
@@ -65,6 +65,7 @@
 		closePresetLibrary
 	}: {
 		navigation?: boolean;
+		modes?: Snippet;
 		layer?: string;
 		layout?: Snippet;
 		layoutMatches?: boolean;
@@ -432,15 +433,6 @@
 		stylesContainer?.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
-	/** Ouvre les réglages globaux du Mushaf, indisponibles par clip. @returns {void} */
-	function openMushaf(): void {
-		if (activeClipIds.length) {
-			if (usesTimelineSelection(project)) textSelection(project).local = false;
-			else globalState.getStylesState.selectedSubtitles = [];
-		}
-		selectPanel('quran');
-	}
-
 	/**
 	 * Efface la recherche de styles.
 	 * @returns {void}
@@ -611,6 +603,7 @@
 		if (
 			selection === 'arabic' &&
 			[
+				'verse-number-use-translation-color',
 				'verse-number-format',
 				'verse-number-position',
 				'verse-number-numeral-system',
@@ -619,8 +612,7 @@
 		)
 			return true;
 
-		if (style.id === 'show-decorative-brackets' && selection !== 'arabic') return true;
-		if (style.id === 'decorative-brackets-font-family' && selection !== 'arabic') return true;
+		if (style.id.includes('decorative-brackets') && selection !== 'arabic' && !speech) return true;
 		if (style.id === 'riwayah' && selection !== 'arabic') return true;
 		if (['basmala-style', 'basmala-scale', 'istiadha-style', 'istiadha-scale'].includes(style.id)) {
 			if (selection !== 'arabic') return true;
@@ -696,20 +688,19 @@
 		return false;
 	}
 
-	/**
-	 * Indique si le mushaf sélectionné impose la police arabe.
-	 * @returns {boolean} `true` si la police ne peut pas être modifiée manuellement.
-	 */
-	function isMushafFontLocked(): boolean {
+	/** @returns {'riwayah' | 'mushaf-style' | undefined} Réglage qui impose la police arabe. */
+	function fontLockSource(): 'riwayah' | 'mushaf-style' | undefined {
 		if (globalState.currentProject?.kind === 'speech' && currentStyleTarget() !== 'arabic-quran')
-			return false;
-		return (
-			globalState.getStylesState.currentSelection === 'arabic' &&
-			(getEffectiveStyleValues('riwayah').some((value) => String(value ?? 'Hafs') !== 'Hafs') ||
-				getEffectiveStyleValues('mushaf-style').some(
-					(value) => !['Uthmani', 'Minimal Quran'].includes(String(value))
-				))
-		);
+			return;
+		if (globalState.getStylesState.currentSelection !== 'arabic') return;
+		if (getEffectiveStyleValues('riwayah').some((value) => String(value ?? 'Hafs') !== 'Hafs'))
+			return 'riwayah';
+		if (
+			getEffectiveStyleValues('mushaf-style').some(
+				(value) => !['Uthmani', 'Minimal Quran'].includes(String(value))
+			)
+		)
+			return 'mushaf-style';
 	}
 
 	/**
@@ -877,7 +868,7 @@
 				!isFeatureEnabled(category.ui.headerStyle, category)) ||
 			!!layerFlags(project.content, id).locked ||
 			!!layerFlags(project.content, layer ?? currentStyleTarget()).locked ||
-			(style.id === 'font-family' && isMushafFontLocked()) ||
+			(style.id === 'font-family' && !!fontLockSource()) ||
 			(styleSearchQuery() !== '' && isStyleInactiveByDependency(category, style))
 		);
 	}
@@ -988,7 +979,7 @@
 </script>
 
 {#if navigation && layer}
-	<LibraryHeader {layer} panels={stylePanels()} {getPanelLabel} />
+	<LibraryHeader {layer} {modes} panels={stylePanels()} {getPanelLabel} />
 {:else}
 	<div
 		class:studio={studio && !libraryQuery}
@@ -1004,7 +995,7 @@
 		{:else if presetLibraryOpen}
 			{#key project}<PresetLibrary onBack={closePresetLibrary} />{/key}
 		{:else}
-			{#if layer}
+			{#if layer && !display.compact}
 				<div class="studio-search">
 					<InspectorSearch
 						library
@@ -1019,9 +1010,7 @@
 						(p) => p.id === globalState.getStylesState.currentPanel
 					)}
 					{#if current && (!current.categoryIds.includes('overlay') || styleSearchQuery())}
-						<div class="px-(--studio-pad) shrink-0">
-							<StudioHeading title={getPanelLabel(current)} {layer} preview={false} />
-						</div>
+						<StudioHeading padded title={getPanelLabel(current)} {layer} preview={false} />
 					{/if}
 				{/if}
 				<StyleEditorHeader
@@ -1048,6 +1037,14 @@
 						</div>
 					{:else if styleSearchQuery() !== '' && visiblePanels().length === 0 && !hits.length}
 						<EmptySearch message={$LL.style.noMatchingStyles()} clear={clearSearch} />
+						{#if layer}
+							<StyleSearchResults
+								query={styleSearchQuery()}
+								{layer}
+								panels={stylePanels()}
+								clear={clearSearch}
+							/>
+						{/if}
 					{:else}
 						<EffectResults results={hits} />
 						{#each visiblePanels() as panel (panel.id)}
@@ -1199,8 +1196,7 @@
 												{headerStyle}
 												target={custom ? layer! : currentStyleTarget()}
 												searchActive={styleSearchQuery() !== ''}
-												mushafFontLocked={isMushafFontLocked()}
-												{openMushaf}
+												fontLock={fontLockSource()}
 												{isStyleDisabled}
 												{getStyleUiCopy}
 											/>

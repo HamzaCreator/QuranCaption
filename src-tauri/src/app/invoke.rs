@@ -1,6 +1,12 @@
 /// Enregistre la liste unique des commandes IPC exposées au frontend.
 pub fn register_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder.invoke_handler(tauri::generate_handler![
+        #[cfg(any(desktop, target_os = "android"))]
+        crate::app::crashes::pending_crashes,
+        #[cfg(any(desktop, target_os = "android"))]
+        crate::app::crashes::resolve_crash,
+        #[cfg(any(desktop, target_os = "android"))]
+        crate::app::crashes::crash_activity,
         #[cfg(all(
             feature = "native-preview",
             any(desktop, target_os = "android")
@@ -8,6 +14,10 @@ pub fn register_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Bu
         crate::render::native_preview,
         #[cfg(all(feature = "native-preview", any(desktop, target_os = "android")))]
         crate::render::cpu_renderer_available,
+        #[cfg(all(feature = "native-preview", target_os = "macos"))]
+        crate::render::intel_renderer_name,
+        #[cfg(all(feature = "native-preview", target_os = "android"))]
+        crate::render::android_preview_mode,
         #[cfg(all(feature = "native-preview", target_os = "linux"))]
         crate::render::linux::preview_frame,
         #[cfg(all(
@@ -152,6 +162,10 @@ pub fn register_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Bu
         crate::segmentation::local::align_quran_words_local,
         #[cfg(not(target_os = "ios"))]
         crate::segmentation::local::recitation_engine_word_alignment_available,
+        #[cfg(not(target_os = "ios"))]
+        crate::segmentation::local::tilawa_audio,
+        crate::segmentation::resources::tilawa_status,
+        crate::segmentation::resources::tilawa_resource,
         crate::segmentation::resources::prepare_recitation_engine,
         crate::segmentation::resources::recitation_engine_status,
         crate::segmentation::resources::recitation_engine_download_size,

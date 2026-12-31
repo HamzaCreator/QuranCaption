@@ -41,12 +41,14 @@ tasks.register("verifyQrtt") {
     inputs.dir(nativeRoot)
     doLast {
         for (abi in listOf("arm64-v8a", "x86_64")) {
-            val elf = ByteBuffer.wrap(nativeRoot.resolve("$abi/libqrtt_vad.so").readBytes()).order(ByteOrder.LITTLE_ENDIAN)
-            require(elf.getInt(0) == 0x464c457f && elf.get(4).toInt() == 2)
-            val headers = elf.getLong(32).toInt()
-            for (i in 0 until elf.getShort(56).toInt()) {
-                val pos = headers + i * elf.getShort(54).toInt()
-                if (elf.getInt(pos) == 1) require(elf.getLong(pos + 48) >= 16384) { "$abi: QRTT needs 16 KiB alignment" }
+            for (lib in listOf("libqrtt_vad.so", "libqrtt_letters.so")) {
+                val elf = ByteBuffer.wrap(nativeRoot.resolve("$abi/$lib").readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+                require(elf.getInt(0) == 0x464c457f && elf.get(4).toInt() == 2)
+                val headers = elf.getLong(32).toInt()
+                for (i in 0 until elf.getShort(56).toInt()) {
+                    val pos = headers + i * elf.getShort(54).toInt()
+                    if (elf.getInt(pos) == 1) require(elf.getLong(pos + 48) >= 16384) { "$abi: QRTT needs 16 KiB alignment" }
+                }
             }
         }
     }
@@ -56,5 +58,5 @@ tasks.named("preBuild").configure { dependsOn("verifyQrtt") }
 dependencies {
     implementation(project(":app"))
     implementation("net.java.dev.jna:jna:5.17.0@aar")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
 }

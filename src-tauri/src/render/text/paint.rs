@@ -547,6 +547,8 @@ impl PaintRow<'_, '_> {
             );
             self.pose.apply(&mut out[start..]);
         }
+        // Un fond ajouté par un mot ultérieur ne doit pas recouvrir le trait du groupe.
+        let mut underlines = Vec::new();
         let mut glyphs = Vec::new();
         let mut foreground = Vec::with_capacity(l.groups);
         let mut designs = Vec::new();
@@ -824,6 +826,7 @@ impl PaintRow<'_, '_> {
             if animating {
                 line_pose.apply(&mut out[line_start..]);
             }
+            let mut rtl_underline = None;
             for (j, word) in line.words.iter().enumerate() {
                 let r = &s.r.runs[word.index];
                 let reveal = s.reveal(r);
@@ -946,6 +949,7 @@ impl PaintRow<'_, '_> {
                     )
                 });
                 let begin = out.len();
+                let underline_start = underlines.len();
                 let bounds = [word.x, word.width, word.height];
                 let mut background_bounds = bounds;
                 let mut underline_bounds = bounds;
@@ -1029,7 +1033,7 @@ impl PaintRow<'_, '_> {
                                 continue;
                             };
                             self.rect(
-                                out,
+                                &mut underlines,
                                 [
                                     start,
                                     line.y + look.offset.unwrap_or(l.size * 0.46),
@@ -1166,7 +1170,20 @@ impl PaintRow<'_, '_> {
                 if underline > 0. {
                     let ink = local.underline_color.as_deref().map(color).unwrap_or(fill);
                     let h = local.thickness.unwrap_or(l.size * 0.08);
-                    let y = local.offset.unwrap_or(l.size * 0.30);
+                    let y = local.offset.unwrap_or_else(|| {
+                        if !rtl {
+                            return l.size * 0.30;
+                        }
+                        // Suivre les signes sous la ligne et l’agrandissement, sans les guides.
+                        *rtl_underline.get_or_insert_with(|| {
+                            line.words
+                                .iter()
+                                .flat_map(|w| &w.tiles)
+                                .filter(|t| t.guide.is_none())
+                                .map(|t| t.origin[1] + t.area[3] / t.mask_scale + l.size * 0.06)
+                                .fold(l.size * 0.30, f32::max)
+                        })
+                    });
                     // Un seul segment inline reste souligné dans les espaces entre deux mots.
                     let [mut left, width, _] = underline_bounds;
                     let mut right = left + width;
@@ -1178,7 +1195,7 @@ impl PaintRow<'_, '_> {
                         }
                     }
                     self.rect(
-                        out,
+                        &mut underlines,
                         [left, line.y + y, right - left, h],
                         alpha(ink, word_alpha * underline),
                         0.,
@@ -1416,8 +1433,13 @@ impl PaintRow<'_, '_> {
                         }
                     }
                 }
+                if !r.madds.is_empty() && word.tiles.len() > 1 {
+                    // Les contours des fragments du madd doivent rester sous toute l’encre du mot.
+                    foreground[front..].sort_by_key(|q| q[4][0] != 2.);
+                }
                 if animating {
                     pose.apply(&mut out[begin..]);
+                    pose.apply(&mut underlines[underline_start..]);
                     pose.apply(&mut glyphs[back..]);
                     pose.apply(&mut foreground[front..]);
                 }
@@ -1430,6 +1452,7 @@ impl PaintRow<'_, '_> {
                     }
                     for q in out[begin..]
                         .iter_mut()
+                        .chain(&mut underlines[underline_start..])
                         .chain(&mut glyphs[back..])
                         .chain(&mut foreground[front..])
                     {
@@ -1438,6 +1461,7 @@ impl PaintRow<'_, '_> {
                 }
             }
         }
+        out.append(&mut underlines);
         out.append(&mut glyphs);
         out.append(&mut foreground);
     }
@@ -1690,34 +1714,53 @@ impl Cache {
                         break;
                     }
                 }
-            }
-            let mut out = Vec::new();
-            // Réserver la place des pistes voisines sans modifier leur position.
-            for i in 0..items.len() {
-                if items[i].s.r.camera.is_none() {
-                    continue;
-                }
-                let mut band = [0., c.size[1]];
-                let cy = items[i].transform[1];
-                for other in &items {
-                    if other.s.neighbor
-                        || other.s.r.id == items[i].s.r.id
-                        || !other.s.r.subtitle
-                        || other.s.r.runs.is_empty()
-                        || other.opacity <= 0.
-                    {
+                // Garder le cadrage initial de chaque piste pendant le geste. Seule la bande
+                // de la cible suit le pointeur, y compris pour ses mots voisins.
+                let drag_y = drag
+                    .and_then(|d| d.get("originY")?.as_f64())
+                    .and_then(|origin| {
+                        items
+                            .iter()
+                            .find(|row| !row.s.neighbor && Some(row.s.r.id.as_str()) == target)
+                            .map(|row| row.s.num("vertical-position", 0.) - origin as f32)
+                    })
+                    .unwrap_or(0.);
+                for i in 0..items.len() {
+                    if items[i].s.r.camera.is_none() {
                         continue;
                     }
-                    let [_, top, _, bottom] = other.bounds();
-                    if top > cy {
-                        band[1] = band[1].min(top)
+                    let mut band = [0., c.size[1]];
+                    let dy = if Some(items[i].s.r.id.as_str()) == target {
+                        drag_y
+                    } else {
+                        0.
+                    };
+                    let cy = items[i].transform[1] - dy;
+                    for other in &items {
+                        if other.s.neighbor
+                            || other.s.r.id == items[i].s.r.id
+                            || !other.s.r.subtitle
+                            || other.s.r.runs.is_empty()
+                            || other.opacity <= 0.
+                        {
+                            continue;
+                        }
+                        let [_, mut top, _, mut bottom] = other.bounds();
+                        if Some(other.s.r.id.as_str()) == target {
+                            top -= drag_y;
+                            bottom -= drag_y;
+                        }
+                        if top > cy {
+                            band[1] = band[1].min(top)
+                        }
+                        if bottom < cy {
+                            band[0] = band[0].max(bottom)
+                        }
                     }
-                    if bottom < cy {
-                        band[0] = band[0].max(bottom)
-                    }
+                    items[i].band = band.map(|edge| edge + dy);
                 }
-                items[i].band = band;
             }
+            let mut out = Vec::new();
             let mut iter = items.iter_mut().peekable();
             let mut offsets = Vec::new();
             let mut pending: Option<(&State, &Camera, std::ops::Range<usize>, Projection)> = None;
@@ -1774,6 +1817,7 @@ impl Cache {
                             stretched.as_ref().unwrap_or(&item.layout),
                             c.size,
                             item.band,
+                            item.collision_y,
                             item.transform,
                             &mut out,
                             start,

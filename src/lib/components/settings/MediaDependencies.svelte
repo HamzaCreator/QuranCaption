@@ -3,17 +3,13 @@
 	import { onMount } from 'svelte';
 	import LL, { locale } from '$lib/i18n/i18n-svelte';
 	import { AnalyticsService } from '$lib/services/app/AnalyticsService';
+	import { classifyFailure } from '$lib/services/app/analyticsDiagnostics';
 
 	import { copyExportText } from '../export/monitor';
 	import MediaInstallHelp from './MediaInstallHelp.svelte';
+	import ResourceCard from './ResourceCard.svelte';
 
-	let {
-		onRequiredState,
-		onSkip
-	}: {
-		onRequiredState?: (ready: boolean) => void;
-		onSkip?: () => void;
-	} = $props();
+	let { onRequiredState }: { onRequiredState?: (ready: boolean | undefined) => void } = $props();
 	type Package = 'media' | 'yt-dlp' | 'deno';
 	type Tool = {
 		package: Package;
@@ -46,6 +42,11 @@
 	let checking = $state(false);
 	let checkedUpdates = $state(false);
 	let error = $state<ErrorKey>();
+	let failedPackage = $state<Package>();
+	const detectionFailed = $derived(onRequiredState && error && !failedPackage);
+	const failedTool = $derived(
+		detectionFailed ? mediaTool : error && tools.find((tool) => tool.package === failedPackage)
+	);
 	let diagnostic = $state('');
 	let zipRetry = $state<Tool>();
 	let manual = $state(false);
@@ -93,12 +94,14 @@
 			['Unexpected executable size', 'executable_size'],
 			['Unexpected executable SHA-256', 'executable_hash']
 		].find(([message]) => detail.includes(message))?.[1];
+		const cause = classifyFailure(failure, {});
 		return {
 			error_code: error,
 			install_step: native.step,
-			os_code: native.os_code,
-			http_status: native.http_status,
-			diagnostic_kind: kind
+			os_code: cause?.os_code,
+			http_status: cause?.http_status,
+			diagnostic_code: cause?.diagnostic_code === 'unknown' ? undefined : cause?.diagnostic_code,
+			diagnostic_kind: native.step === 'postcheck' ? native.state : kind
 		};
 	}
 
@@ -110,6 +113,7 @@
 	 */
 	async function refresh(updates: boolean, recheck = false): Promise<void> {
 		checking = true;
+		onRequiredState?.(undefined);
 		if (!recheck || (!manual && !zipRetry)) {
 			zipRetry = undefined;
 			error = undefined;
@@ -138,15 +142,16 @@
 				}
 			}
 		} catch (failure) {
+			failedPackage = undefined;
 			const codes = showError(failure, updates ? 'Check updates' : 'Detect media tools');
-			if (updates) AnalyticsService.diagnose('media_tools', 'refresh', failure);
-			else {
-				AnalyticsService.track('media_tools_detection_failed', {
-					setup_surface: setupSurface,
-					...codes
-				});
-				manual = recheck;
-			}
+			AnalyticsService.track('media_tools_detection_failed', {
+				setup_surface: setupSurface,
+				windows_build: mediaTool?.windowsBuild,
+				operation: updates ? 'media_tools' : undefined,
+				diagnostic_step: updates ? 'refresh' : 'detect',
+				...codes
+			});
+			if (!updates) manual = recheck;
 		} finally {
 			checking = false;
 			reportRequiredState();
@@ -161,13 +166,16 @@
 	 */
 	async function install(tool: Tool, useZip = false): Promise<void> {
 		active = tool.package;
+		onRequiredState?.(undefined);
 		zipRetry = undefined;
 		manual = false;
 		const started = Date.now();
 		const media = tool.package === 'media';
+		const repair =
+			tool.state === 'incompatible' || (tool.state === 'installed' && !tool.updateAvailable);
 		const context = {
 			setup_surface: setupSurface,
-			archive: useZip ? 'zip' : '7z',
+			archive: tool.package === 'yt-dlp' ? 'exe' : useZip || tool.package === 'deno' ? 'zip' : '7z',
 			tool_release: tool.availableVersion,
 			revision: tool.revision,
 			windows_build: tool.windowsBuild
@@ -186,18 +194,14 @@
 				package: tool.package,
 				revision: tool.revision,
 				useZip,
-				repair:
-					tool.state === 'incompatible' || (tool.state === 'installed' && !tool.updateAvailable),
+				repair,
 				onProgress
 			});
+			const state = tools.find((item) => item.package === tool.package)?.state ?? 'missing';
+			if (state !== 'installed' && state !== 'detected') {
+				throw { code: 'installation', step: 'postcheck', state, detail: copy.state[state]() };
+			}
 			if (media) {
-				if (!mediaReady) {
-					throw {
-						code: 'installation',
-						step: 'postcheck',
-						detail: copy.state[mediaTool?.state ?? 'missing']()
-					};
-				}
 				AnalyticsService.track('media_tools_installed', {
 					...context,
 					duration_ms: Date.now() - started
@@ -205,8 +209,8 @@
 				window.dispatchEvent(new Event('qc-media-tools'));
 			}
 		} catch (failure) {
-			if (!media) AnalyticsService.diagnose(tool.package, 'install', failure);
 			if (failure === 'catalogue_changed') await refresh(false);
+			failedPackage = tool.package;
 			const codes = showError(
 				failure,
 				`${names[tool.package]} ${tool.availableVersion} (r${tool.revision})${useZip ? ' ZIP' : ''} · ${progress.phase} · ${progress.received}/${progress.total} B`
@@ -219,15 +223,17 @@
 					useZip ||
 					error === 'unavailable' ||
 					(!tool.zipSize && error !== 'busy' && error !== 'catalogue_changed');
-				AnalyticsService.track('media_tools_install_failed', {
-					...context,
-					...codes,
-					install_phase: progress.phase,
-					received_bytes: progress.received,
-					total_bytes: progress.total,
-					duration_ms: Date.now() - started
-				});
 			}
+			AnalyticsService.track('media_tools_install_failed', {
+				...context,
+				...codes,
+				operation: media ? undefined : tool.package,
+				diagnostic_step: tool.updateAvailable ? 'update' : repair ? 'repair' : 'install',
+				install_phase: progress.phase,
+				received_bytes: progress.received,
+				total_bytes: progress.total,
+				duration_ms: Date.now() - started
+			});
 		} finally {
 			active = undefined;
 			reportRequiredState();
@@ -237,7 +243,7 @@
 
 	/** @returns {void} Débloque le démarrage uniquement après validation native du couple FFmpeg et FFprobe. */
 	function reportRequiredState(): void {
-		onRequiredState?.(mediaReady);
+		onRequiredState?.(checking || active ? undefined : mediaReady);
 	}
 
 	onMount(() => void refresh(false));
@@ -260,7 +266,17 @@
 	{/if}
 
 	{#each tools.filter((tool) => !onRequiredState || tool.package === 'media') as tool (tool.package)}
-		<article class="space-y-3 rounded-xl border border-color bg-primary p-4">
+		{@const failed = failedTool === tool}
+		<ResourceCard
+			message={failed && error ? copy.error[error]() : undefined}
+			retry={failed && !checking
+				? () => (detectionFailed ? refresh(false, true) : install(tool, !!zipRetry))
+				: undefined}
+			alternative={!detectionFailed && zipRetry?.zipSize
+				? `ZIP (${sizes.format(zipRetry.zipSize / 1_000_000)})`
+				: undefined}
+			details={diagnostics}
+		>
 			<div class="flex flex-wrap items-start justify-between gap-2">
 				<div class="min-w-0 flex-1">
 					<h4 class="font-semibold text-primary"><bdi>{names[tool.package]}</bdi></h4>
@@ -289,7 +305,7 @@
 						max={progress.total}
 					></progress>
 				</div>
-			{:else if tool.state !== 'detected' && (!onRequiredState || tool.state !== 'installed')}
+			{:else if !failed && tool.state !== 'detected' && (!onRequiredState || tool.state !== 'installed')}
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<span class="text-xs text-secondary">
 						<bdi>{tool.availableVersion}</bdi>
@@ -311,70 +327,76 @@
 					</button>
 				</div>
 			{/if}
-		</article>
+		</ResourceCard>
 	{/each}
 
-	{#if error}
-		<div
-			role="alert"
-			class="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-primary"
-		>
-			<p>{copy.error[error]()}</p>
-			{#if zipRetry?.zipSize && !checking}
-				{@const retryTool = zipRetry}
+	{#snippet diagnostics()}
+		<details>
+			<summary class="cursor-pointer">{$LL.common.details()}</summary>
+			<pre
+				dir="ltr"
+				class="my-2 max-h-40 overflow-auto whitespace-pre-wrap break-all select-text text-xs">{diagnostic}</pre>
+			<button type="button" class="underline" onclick={() => copyExportText(diagnostic, true)}
+				>{$LL.export.copyErrorButton()}</button
+			>
+			{#if zipRetry}
+				{@const original = zipRetry}
 				<button
 					type="button"
-					class="btn-accent mt-3 px-3 py-2"
-					onclick={() => void install(retryTool, true)}
+					class="block mt-2 underline"
+					disabled={checking}
+					onclick={() => void install(original)}
 				>
-					{$LL.common.retry()} · <bdi>ZIP ({sizes.format(zipRetry.zipSize / 1_000_000)})</bdi>
+					{copy.install()} <bdi>7z ({sizes.format(original.size / 1_000_000)})</bdi>
 				</button>
 			{/if}
-			<details class="mt-2">
-				<summary class="cursor-pointer">{$LL.common.details()}</summary>
-				<pre
-					dir="ltr"
-					class="my-2 max-h-40 overflow-auto whitespace-pre-wrap break-all select-text text-xs">{diagnostic}</pre>
-				<button type="button" class="underline" onclick={() => copyExportText(diagnostic, true)}
-					>{$LL.export.copyErrorButton()}</button
-				>
-			</details>
-			{#if manual}
-				<MediaInstallHelp manager="winget" />
-			{/if}
-			{#if onSkip && !active && !checking}
-				<p class="mt-3">{copy.skipWarning()}</p>
-				<button
-					type="button"
-					class="mt-1 underline underline-offset-2"
-					onclick={() => {
-						AnalyticsService.track('media_tools_skipped', { setup_surface: setupSurface });
-						onSkip?.();
-					}}>{copy.skip()}</button
-				>
-			{/if}
-		</div>
+		</details>
+		{#if manual}
+			<MediaInstallHelp manager="winget" />
+		{/if}
+	{/snippet}
+
+	{#if error && !failedTool}
+		{#if onRequiredState && !mediaTool}
+			<ResourceCard
+				message={copy.error[error]()}
+				retry={checking ? undefined : () => refresh(false, true)}
+				details={diagnostics}
+			>
+				<h4 class="font-semibold"><bdi>{names.media}</bdi></h4>
+			</ResourceCard>
+		{:else}
+			<div
+				role="alert"
+				class="space-y-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-primary"
+			>
+				<p>{copy.error[error]()}</p>
+				{@render diagnostics()}
+			</div>
+		{/if}
 	{:else if checkedUpdates && !tools.some((tool) => tool.updateAvailable)}
 		<p role="status" class="text-sm text-secondary">{copy.noUpdates()}</p>
 	{/if}
-	<div class="flex flex-wrap gap-2">
-		<button
-			type="button"
-			class="rounded-lg border border-color px-3 py-2 text-sm text-primary hover:bg-accent disabled:opacity-50"
-			disabled={checking || !!active}
-			onclick={() => void refresh(false, true)}
-		>
-			{copy.recheck()}
-		</button>
-		{#if !onRequiredState}
+	{#if !detectionFailed}
+		<div class="flex flex-wrap gap-2">
 			<button
 				type="button"
 				class="rounded-lg border border-color px-3 py-2 text-sm text-primary hover:bg-accent disabled:opacity-50"
 				disabled={checking || !!active}
-				onclick={() => void refresh(true)}
+				onclick={() => void refresh(false, true)}
 			>
-				{copy.checkUpdates()}
+				{copy.recheck()}
 			</button>
-		{/if}
-	</div>
+			{#if !onRequiredState}
+				<button
+					type="button"
+					class="rounded-lg border border-color px-3 py-2 text-sm text-primary hover:bg-accent disabled:opacity-50"
+					disabled={checking || !!active}
+					onclick={() => void refresh(true)}
+				>
+					{copy.checkUpdates()}
+				</button>
+			{/if}
+		</div>
+	{/if}
 </section>

@@ -521,12 +521,7 @@ export class SubtitleClip extends ClipWithTranslation<Translation> {
 			: this.verse;
 	}
 
-	getTextWithVerseNumber(
-		text: string = this.text,
-		mushafStyle = projectOf(this)
-			?.content.videoStyle.getStylesOfTarget('arabic')
-			?.findStyle('mushaf-style')?.value
-	): string {
+	getTextWithVerseNumber(text: string = this.text): string {
 		if (this.isLastWordsOfVerse) return text + ` ${this.latinToArabicNumbers(this.verse)}`;
 		return text;
 	}
@@ -681,7 +676,7 @@ export class SubtitleClip extends ClipWithTranslation<Translation> {
 				showVerseNumbers
 			);
 			if (riwayahSlice) return riwayahSlice.text + riwayahSlice.suffix;
-			return showVerseNumbers ? this.getTextWithVerseNumber(this.text, mushafStyle) : this.text;
+			return showVerseNumbers ? this.getTextWithVerseNumber(this.text) : this.text;
 		}
 
 		if (mushafStyle === 'Minimal Quran') {
@@ -693,7 +688,7 @@ export class SubtitleClip extends ClipWithTranslation<Translation> {
 					this.endWordIndex
 				) ?? this.text;
 			return styles?.findStyle('show-verse-number')?.value
-				? this.getTextWithVerseNumber(minimalText, mushafStyle)
+				? this.getTextWithVerseNumber(minimalText)
 				: minimalText;
 		}
 
@@ -714,7 +709,7 @@ export class SubtitleClip extends ClipWithTranslation<Translation> {
 					: this.text;
 
 			if (styles?.findStyle('show-verse-number')?.value)
-				return this.getTextWithVerseNumber(baseText, mushafStyle);
+				return this.getTextWithVerseNumber(baseText);
 			else return baseText;
 		}
 
@@ -1122,6 +1117,16 @@ export class CustomTextClip extends CustomClip {
 	// Valeurs de piste masquées par une personnalisation locale, une par propriété.
 	inheritedStyles = $state<Style[]>([]);
 	translationNote = $state.raw<{ edition: string; source: number; original: string }>();
+	/** @param {number} time Position en millisecondes.
+	 * @returns {'auto' | 'ltr' | 'rtl'} Sens de saisie du texte à cet instant. */
+	getTextDirection(time: number): 'auto' | 'ltr' | 'rtl' {
+		const direction = this.category
+			?.getCompositeStyle()
+			?.getCompositeStyle('custom-text-direction')
+			?.getValueAt(time);
+		return direction === 'ltr' || direction === 'rtl' ? direction : 'auto';
+	}
+
 	/** @returns {string} Contenu du texte personnalisé. */
 	getText(): string {
 		return String(this.category?.getStyle('text')?.value ?? '');

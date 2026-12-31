@@ -2,7 +2,8 @@
 	import Select from '$lib/components/shared/Select.svelte';
 	import { choiceKeys } from '$lib/components/shared/choiceKeys';
 	import { clearSelection } from '$lib/editor/selection/selection';
-	import { ProjectEditorTabs } from '$lib/classes/enums';
+	import { ProjectEditorTabs, isStyleWorkspace } from '$lib/classes/enums';
+	import { tick } from 'svelte';
 	import { globalState } from '$lib/runes/globalState.svelte';
 	import LL from '$lib/i18n/i18n-svelte';
 	import { animationLabels } from './tabs/animations/animationLabels';
@@ -53,6 +54,11 @@
 			return;
 		clearSelection(globalState.currentProject!);
 		globalState.currentProject!.projectEditorState.currentTab = tabValue;
+		if (display.compact && isStyleWorkspace(tabValue)) {
+			// Attendre le montage du nouvel onglet avant de revenir à son catalogue.
+			await tick();
+			onReselect?.();
+		}
 	}
 
 	import { isAndroid } from '$lib/platform/capabilities';
@@ -245,8 +251,8 @@
 			max-width: 100%;
 		}
 		button[aria-current]::after {
-			inset: -1px 26% auto;
-			border-radius: 0 0 3px 3px;
+			inset: auto 26% 0;
+			border-radius: 3px 3px 0 0;
 		}
 	}
 

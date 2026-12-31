@@ -4,18 +4,26 @@ import type { Destination } from './catalogue';
 const aliases: Record<string, string> = {
 	'motion:shake':
 		'camera shake trembler tremblement secouer secousse vibration vibrer video shaky jitter tremor guncang goyang getar kamera bergoyang mengguncang اهتزاز هز رج الكاميرا الفيديو',
+	'style:custom-text-direction':
+		'rtl ltr left to right right to left arabic reversed text sens de lecture texte arabe inversé droite gauche arah tulisan kanan kiri من اليمين إلى اليسار نص معكوس',
 	'style:font-size':
 		'grossir grandir agrandir augmenter reduire diminuer taille ecriture texte police plus grand petit sous titres bigger smaller enlarge shrink resize font text size perbesar memperbesar kecil ukuran teks huruf تكبير تصغير حجم الخط النص الكتابة',
 	'editor.nativePreview.key':
 		'chroma key chromakey remove green screen background enlever supprimer detourer incrustation fond vert bleu effacer arriere plan kunci kroma hapus latar belakang layar hijau إزالة حذف الخلفية الخضراء كروما الشاشة',
 	'screen:rain':
 		'rain rainfall weather raining drops tomber pluie pleuvoir meteo gouttes effet hujan turun efek مطر امطار نزول المطر تأثير',
+	'editor.localTimingTitle':
+		'local aligner update qrtt classic letter timing madd mise à jour aligneur local lettres moteur classique perbarui penyelaras lokal huruf تحديث المحاذاة المحلية توقيت الحروف',
 	'editor.autoSegment':
 		'segmentation automatique segmenter aligner decouper automatiquement versets audio synchroniser synchro ayat auto split verses automatically subtitles timing alignment quran qrtt qud segmentasi otomatis potong ayat تقسيم الايات تلقائيا تقطيع مزامنة التلاوة',
+	'editor.captionDesk.gaps':
+		'mark missing words verses gaps skipped omissions red mots versets manquants oubliés marquer rouge كلمة كلمات آيات مفقودة ناقصة أحمر kata ayat hilang merah',
 	'editor.captionDesk.wbw':
 		'wbw word by word mot par mot chronometrage horodatage synchroniser timing timestamps perkata per kata waktu توقيت كلمة بكلمة الكلمات',
 	'effect:word-by-word-highlight':
 		'wbw karaoke surligner surbrillance mot par mot highlight word by word تمييز الكلمات كلمة بكلمة sorot kata',
+	'export.shareTranslationSplits':
+		'community translation sharing partage traductions communauté désactiver envoi kontribusi terjemahan komunitas مشاركة تقطيع الترجمة مع المجتمع',
 	'export.desk.resolution':
 		'quality video export change resolution pixels hd 1080p 720p 4k qualite changer rendu taille dimensions nettete flou kualitas ubah resolusi ekspor فيديو جودة دقة تغيير تصدير',
 	'editor.translationDesk.trim':
@@ -44,6 +52,8 @@ const aliases: Record<string, string> = {
 	'tools.mediaSpeed':
 		'speed accelerate slow motion ralentir accelerer vitesse modifier kecepatan تسريع ابطاء',
 	'tools.audioEffects': 'ameliorer son audio effects تنظيف الصوت',
+	'tools.normalizeAudio':
+		'normalize all audio clips loudness track volume normaliser piste sonie trek audio توحيد جهارة الصوت',
 	'tools.denoise': 'noise removal denoise bruit souffle nettoyage supprimer ضوضاء kebisingan',
 	'tools.echo': 'echo صدى gema',
 	'tools.reverb': 'reverberation reverb',

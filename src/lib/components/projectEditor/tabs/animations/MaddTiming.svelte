@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { globalState } from '$lib/runes/globalState.svelte';
 	import { listen } from '@tauri-apps/api/event';
 	import { onDestroy } from 'svelte';
 	import toast from 'svelte-5-french-toast';
@@ -22,7 +23,9 @@
 		$props();
 	const project = $derived(scope.project);
 	const timeline = $derived(project.projectEditorState.timeline);
+	const tilawa = $derived(globalState.settings?.autoSegmentationSettings.maddModel === 'Tilawa');
 	let ready = $state(false);
+	let letters = $state(false);
 	const track = $derived(project.content.timeline.getRecitationTrack());
 	const clips = $derived(track.clips.filter((c): c is SubtitleClip => c instanceof SubtitleClip));
 	const count = $derived(clips.reduce((n, c) => n + (c.madd?.intervals.length ?? 0), 0));
@@ -95,8 +98,50 @@
 			);
 	}
 
-	/** @returns {Promise<void>} Keep the calculation alive when switching tabs or closing the inspector. */
-	async function calculate(): Promise<void> {
+	/** @param {DOMRect} from Button bounds before it disappears. @param {ToolTask} task Background calculation.
+	 * @returns {void} Guide the eye to the task's current position in the draggable tray. */
+	function pointToBadge(from: DOMRect, task: ToolTask): void {
+		const pill = task.pill;
+		if (!pill?.isConnected || !from.width || !pill.offsetWidth) return;
+		pill.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+		const to = pill.getBoundingClientRect();
+		const zoom = to.width / pill.offsetWidth;
+		const x = (from.left + from.width / 2) / zoom;
+		const y = (from.top + from.height / 2) / zoom;
+		const dx = (to.left + to.width / 2) / zoom - x;
+		const dy = (to.top + to.height / 2) / zoom - y;
+		const icon = document.createElement('span');
+		icon.className =
+			'material-icons pointer-events-none fixed z-[2147483001] rounded-full bg-[var(--accent-primary)] p-2 text-[color:var(--text-on-accent)] shadow-lg';
+		icon.setAttribute('aria-hidden', 'true');
+		icon.textContent = 'graphic_eq';
+		icon.style.cssText = `left:${x}px;top:${y}px;translate:-50% -50%`;
+		document.body.append(icon);
+		const flight = icon.animate(
+			[
+				{ transform: 'scale(0.65)' },
+				{
+					transform: `translate(${dx * 0.5}px, ${dy * 0.5 - Math.min(48, y / 2)}px) scale(1)`,
+					opacity: 1
+				},
+				{ transform: `translate(${dx}px, ${dy}px) scale(0.4)`, opacity: 0 }
+			],
+			{ duration: 540, easing: 'ease-in-out' }
+		);
+		flight.onfinish = flight.oncancel = () => icon.remove();
+		pill.animate(
+			[
+				{ opacity: 0, transform: 'scale(0.65)' },
+				{ opacity: 1, transform: 'scale(1)', filter: 'brightness(1.65)', offset: 0.4 },
+				{ opacity: 1, transform: 'scale(1)', filter: 'brightness(1)' }
+			],
+			{ delay: 360, duration: 420, fill: 'backwards', easing: 'ease-out' }
+		);
+	}
+
+	/** @param {MouseEvent} event Calculate button click.
+	 * @returns {Promise<void>} Keep the calculation alive when switching tabs or closing the inspector. */
+	async function calculate(event: MouseEvent): Promise<void> {
 		const owner = project;
 		const task = new ToolTask();
 		let percent = $state<number>();
@@ -113,6 +158,14 @@
 		)
 			return;
 		task.hide();
+		if (
+			event.currentTarget instanceof HTMLElement &&
+			!matchMedia('(prefers-reduced-motion: reduce)').matches
+		) {
+			const from = event.currentTarget.getBoundingClientRect();
+			// Let the tray measure its safe area before reading the destination.
+			requestAnimationFrame(() => requestAnimationFrame(() => pointToBadge(from, task)));
+		}
 		let off: (() => void) | undefined;
 		let error = '';
 		try {
@@ -123,10 +176,10 @@
 					if (payload.batchId || payload.progress == null) return;
 					// QRTT starts each phase at zero.
 					const offset = payload.step === 'matching' ? 95 : payload.step === 'aligning' ? 90 : 0;
-					percent = offset + payload.progress * (offset ? 0.05 : 0.9);
+					percent = tilawa ? payload.progress : offset + payload.progress * (offset ? 0.05 : 0.9);
 				}
 			);
-			const total = await calculateMadd(owner, task.signal);
+			const total = await calculateMadd(owner, task.signal, letters, tilawa);
 			if (total < 0) error = $LL.editor.failedToComputeWbwTimestamps();
 			else if (!total) error = $labels.maddEmpty();
 		} catch (e) {
@@ -140,8 +193,12 @@
 </script>
 
 <div class="mb-3 text-xs" data-field="maddCalculate">
+	{#key tilawa}<LocalEngineStatus {tilawa} bind:ready bind:letters details />{/key}
 	{#await digest then hash}
-		{#if hash && clips.every((c) => c.madd?.key === maddKey(c, hash))}
+		{@const key = (tilawa ? 'tilawa:' : letters ? 'letters:' : '') + hash}
+		{@const current = hash && clips.every((c) => c.madd?.key === maddKey(c, key))}
+		{@const previous = (letters ? '' : 'letters:') + hash}
+		{#if current || (!tilawa && hash && clips.every((c) => c.madd?.key === maddKey(c, previous)))}
 			<div class="space-y-2 text-secondary">
 				<div class="flex items-center gap-1.5 text-primary">
 					<span class="material-icons-outlined text-teal-400" aria-hidden="true">check_circle</span>
@@ -166,11 +223,11 @@
 					<p>{$labels.maddThreshold()}</p>
 				{/if}
 			</div>
-		{:else if busy?.options.tab === ProjectEditorTabs.Animations}
+		{/if}
+		{#if !current && busy?.options.tab === ProjectEditorTabs.Animations}
 			<p class="text-accent font-semibold" role="status">{$labels.maddRunning()}</p>
-		{:else}
+		{:else if !current}
 			<p class="mb-2 text-secondary">{$labels.maddHint()}</p>
-			<LocalEngineStatus bind:ready details />
 			{#if ready}
 				<button
 					class="action"

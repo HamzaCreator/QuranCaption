@@ -30,6 +30,7 @@ import {
 } from '$lib/editor/styles/animations';
 import { animationDesign, isMadd } from '$lib/classes/styles/definitions/animations';
 import ModalManager from '$lib/components/modals/ModalManager';
+import { customTextClip } from '$lib/editor/styles/textTrackStyles';
 import { highlightCategory } from '$lib/editor/styles/styleNavigation';
 import { panelContext } from '$lib/components/projectEditor/panelContext.svelte';
 import {
@@ -121,6 +122,8 @@ export function requirement(d: Destination): string {
 	}
 	if (d.kind && project?.kind !== d.kind) return t[d.kind]();
 	if (!project) return t.project();
+	if (d.group === 'customText' && !customTextClip(project, textSelection(project).layer ?? ''))
+		return t.customText();
 	if (d.group === 'merge' && !styleMergeSelection(project)) return get(studioLabels).mergeHint();
 	if (state.shared.wbwEdit.active || state.presetLibrary.publishMode) return t.busy();
 	if (d.id === 'editor.showTikTokOverlay' && !project.content.videoStyle.isPortrait())
@@ -280,6 +283,10 @@ async function style(d: Destination): Promise<string> {
 	styles.compactStyleInspector = true;
 	transitionSelection.current = undefined;
 	inspector.effectKey = undefined;
+	if (group === 'customText') {
+		styles.currentPanel = 'essentials';
+		return '[data-style="' + field + '"]';
+	}
 	if (group === 'merge') {
 		styles.libraryTab = 'effects';
 		styles.currentPanel = 'merge';
@@ -329,6 +336,8 @@ async function style(d: Destination): Promise<string> {
 			editions.find((e) => e.name === styles.currentSelectionTranslation) ??
 			editions[0];
 		highlightCategory(project, 'translation', edition.name);
+		if (field === 'verse-number-use-translation-color' || field?.includes('decorative-brackets'))
+			styles.currentSelectionTranslationContent = project.kind === 'speech' ? 'quran' : 'normal';
 	} else {
 		if (!global) styles.currentSelectionArabic = 'arabic';
 		highlightCategory(project, global ? 'global' : 'arabic', item ?? 'general');
@@ -508,6 +517,7 @@ export async function reveal(d: Destination): Promise<boolean> {
 			}
 			if (d.area === Tabs.Translations) {
 				editor.translationsEditor.hideSettings = false;
+				if (d.id === 'editor.translationDesk.ignoreIssue') selector = '.card button.issue';
 				if (d.id === 'editor.translationDesk.reportIssue') selector = '.card button.report';
 				panelContext(project, 'translation-reading').collapsed = false;
 				panel = group === 'workspace' ? '' : group === 'tools' ? 'tools' : 'settings';
@@ -663,6 +673,7 @@ export async function reveal(d: Destination): Promise<boolean> {
 			? d.path[2]
 			: (
 					{
+						'editor.translationDesk.ignoreIssue': ll.editor.translationDesk.issues(),
 						'editor.translationDesk.reportIssue': ll.editor.translationDesk.communityStatus(),
 						'export.addSkip': ll.export.exportRange(),
 						'export.transparentExportFormat': ll.export.exportWithoutBackground(),

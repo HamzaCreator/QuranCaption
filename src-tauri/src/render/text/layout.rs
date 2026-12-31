@@ -143,7 +143,7 @@ impl Line {
 }
 
 /// Résout les niveaux sur le paragraphe entier. Les glyphes QPC privés ont la direction de l'arabe.
-fn speech_levels(runs: &[Run], rtl: bool) -> (Vec<usize>, Vec<Level>) {
+fn speech_levels(runs: &[Run], rtl: bool, translation: bool) -> (Vec<usize>, Vec<Level>) {
     let mut text = String::new();
     let mut offsets = Vec::new();
     let mut byte_map = Vec::new();
@@ -157,7 +157,10 @@ fn speech_levels(runs: &[Run], rtl: bool) -> (Vec<usize>, Vec<Level>) {
             .is_some_and(|name| name.starts_with("QPC"));
         for c in run.text.chars() {
             byte_map.extend(std::iter::repeat_n(text.len(), c.len_utf8()));
-            if (qpc && !c.is_whitespace()) || matches!(c, '\u{e000}'..='\u{f8ff}') {
+            // Un crochet de traduction suit la direction du paragraphe, y compris devant un numéro.
+            if translation && !rtl && run.font.as_deref() == Some("QPC2BSML") {
+                text.push('a');
+            } else if (qpc && !c.is_whitespace()) || matches!(c, '\u{e000}'..='\u{f8ff}') {
                 text.push('ا');
             } else {
                 text.push(c);
@@ -302,6 +305,7 @@ impl Cache {
     ) -> Result<Arc<Layout>, String> {
         let only = s.animations(11).any(|a| a.variant == 13);
         let camera = s.r.camera.as_ref().filter(|c| c.by_word());
+        let planes = camera.filter(|c| !c.ensemble());
         let link_number = only
             || camera.is_some()
             || s.r.runs.iter().any(|r| r.verse_reveal.is_some())
@@ -341,8 +345,9 @@ impl Cache {
             && !speech
             && s.on("verse-number-keep-with-word")
             && s.r.runs.iter().any(|run| run.verse);
-        // Distances aux bords de la composition dans le repère du texte, avant les animations.
-        let edges = if keep_number {
+        // Seule la composition à plat dépend de la position du texte. La caméra recadre
+        // le mot avec son numéro après la projection de chaque plan.
+        let edges = if keep_number && planes.is_none() {
             let scale = s.scale();
             let pivot = w * (s.num("anchor-x", 50.) / 100. - 0.5);
             let offset = s.num("horizontal-position", 0.) + (1. - scale) * pivot;
@@ -352,7 +357,7 @@ impl Cache {
                 (width * 0.5 - offset) / scale,
             ]
         } else {
-            [0.; 2]
+            [f32::INFINITY; 2]
         };
         let id = key((
             s.r.geometry,
@@ -364,7 +369,7 @@ impl Cache {
             reveal,
             only,
             link_number,
-            (keep_number, edges.map(f32::to_bits)),
+            (keep_number, edges.map(f32::to_bits), planes.is_some()),
             if varying { s.active + 1 } else { 0 },
             s.r.id == "arabic",
         ));
@@ -374,7 +379,8 @@ impl Cache {
         let density = density.min(density_limit);
         *peak_density = peak_density.max(density);
         let rtl = s.rtl();
-        let levels = speech.then(|| speech_levels(&s.r.runs, rtl));
+        let levels = (speech || s.r.styles.contains_key("custom-text-direction"))
+            .then(|| speech_levels(&s.r.runs, rtl, s.r.id != "arabic"));
         let base_level = if rtl { Level::rtl() } else { Level::ltr() };
         let mut gap_level = base_level;
         let font_size = s.num("font-size", 60.).clamp(1., 1200.);
@@ -384,6 +390,11 @@ impl Cache {
         let mut trailing = None;
         let mut previous = ' ';
         let cjk = s.r.runs.iter().any(|r| r.text.chars().any(is_cjk));
+        let speech_brackets = speech
+            && s.r
+                .runs
+                .iter()
+                .any(|r| r.font.as_deref() == Some("QPC2BSML"));
         let mut newline = false;
         let mut has_break = false;
         for (i, r) in s.r.runs.iter().enumerate() {
@@ -624,18 +635,31 @@ impl Cache {
             "justify" => edges[1] + max_width * 0.5,
             _ => 2. * edges[0].min(edges[1]),
         };
+        // Sans ajustement, conserver les lignes communes aux décors et aux soulignements.
+        // La caméra recadre toujours le numéro avec son mot, même dans ce cas.
+        let planes = planes.filter(|_| fit || max_lines > 0);
+        let starts_plane = |i: usize| {
+            planes.is_some_and(|cam| {
+                i > 0 && i < parts.len() && cam.group(parts[i - 1].0) != cam.group(parts[i].0)
+            })
+        };
+        let same_plane =
+            |_: &Line, next: &Line| !next.words.first().is_some_and(|w| starts_plane(w.index));
         let wrap = |size: f32, limit: f32| {
             let mut lines = vec![Line::default()];
             for (index, (_, _, v, sp, nl, trailing, soft, ratio, spacing, level, gap_level)) in
                 parts.iter().enumerate()
             {
+                if starts_plane(index) {
+                    lines.push(Line::default());
+                }
                 let mut line = lines.last_mut().unwrap();
                 let width = v.advance * (size * ratio);
                 // Réserver aussi les signes attachés au caractère, même dans un autre run.
                 let mut needed = width;
-                if cjk && (*soft || *sp) {
-                    for part in &parts[index + 1..] {
-                        if part.3 || part.4 || part.6 {
+                if (cjk || speech_brackets) && (*soft || *sp) {
+                    for (i, part) in parts.iter().enumerate().skip(index + 1) {
+                        if part.3 || part.4 || part.6 || starts_plane(i) {
                             break;
                         }
                         needed += part.2.advance * (size * part.7);
@@ -689,7 +713,7 @@ impl Cache {
                     let mut next = Line::default();
                     // Déplacer le groupe entier avant la projection, sans annuler les sauts
                     // explicites ni empêcher une césure si le groupe dépasse à lui seul la largeur.
-                    if let Some(cam) = camera.filter(|_| !*nl && !attached) {
+                    if let Some(cam) = camera.filter(|_| planes.is_none() && !*nl && !attached) {
                         let group = cam.group(parts[index].0);
                         let first = line
                             .words
@@ -750,7 +774,7 @@ impl Cache {
             }
             lines
         };
-        let limit = |lines: &[Line], size: f32| {
+        let plane_limit = |lines: &[Line], size: f32| {
             let count = lines.len();
             if max_lines > 0 && count > max_lines {
                 return Some(FontSizeLimit::Lines(max_lines));
@@ -794,6 +818,12 @@ impl Cache {
             (((height + line * count as f32 + annotations) * 0.5 + extra.max(0.)).round() > height)
                 .then_some(FontSizeLimit::Box)
         };
+        // Une seule taille pour le sous-titre, limitée par son plan le plus encombrant.
+        let limit = |lines: &[Line], size: f32| {
+            lines
+                .chunk_by(same_plane)
+                .find_map(|p| plane_limit(p, size))
+        };
         let mut size = font_size;
         let mut lines = wrap(size, measure_width);
         let mut font_size_limit = limit(&lines, size);
@@ -816,11 +846,10 @@ impl Cache {
             lines = wrap(size, max_width);
         }
         let line_h = leading * size;
-        let text_h = line_h * lines.len() as f32
-            + lines
-                .iter()
-                .map(|line| guide_height(line, size))
-                .sum::<f32>();
+        let text_h = lines
+            .chunk_by(same_plane)
+            .map(|p| line_h * p.len() as f32 + p.iter().map(|l| guide_height(l, size)).sum::<f32>())
+            .fold(0., f32::max);
         let box_h = if fit && height > 0. { height } else { text_h };
         // Le fond rétabli après la mesure peut ajouter une ligne. Le débordement
         // reste alors sous le paragraphe, sans remonter le premier rang.
@@ -838,11 +867,14 @@ impl Cache {
         let count = lines.len();
         let mut groups = 0;
         let mut guide_offset = 0.;
+        let mut first_line = 0;
         for (i, line) in lines.iter_mut().enumerate() {
             let align = s.string("horizontal-text-alignment");
+            let end_plane = line.words.last().is_some_and(|w| starts_plane(w.index + 1));
             // Justifier les espaces, sans écarter les spans contigus d'un même mot.
             let gaps = if align == "justify"
                 && i + 1 < count
+                && !end_plane
                 && !parts[line.words.last().unwrap().index + 1].4
             {
                 line.words
@@ -869,8 +901,12 @@ impl Cache {
                 _ => -line.width * 0.5,
             };
             // Chromium aligne la ligne de base sur la grille logique avant la mise à l'échelle.
-            let mid = y + line_h * (i as f32 + 0.5) + guide_offset;
+            let mid = y + line_h * ((i - first_line) as f32 + 0.5) + guide_offset;
             guide_offset += guide_height(line, size);
+            if end_plane {
+                first_line = i + 1;
+                guide_offset = 0.;
+            }
             line.y = if has_break && !rtl {
                 mid.floor()
             } else {
@@ -947,7 +983,7 @@ impl Cache {
                 word.group = groups - 1;
                 word.index = *run;
                 word.x += offset;
-                if !speech {
+                if levels.is_none() {
                     word.x = x + if rtl {
                         line.width - word.x - word.width
                     } else {
@@ -955,7 +991,7 @@ impl Cache {
                     };
                 }
             }
-            if speech {
+            if levels.is_some() {
                 line.reorder(x);
             }
             line.group_bounds();
@@ -1135,9 +1171,16 @@ fn speech_bidi_levels_and_order() {
         text: v.into(),
         ..Run::default()
     });
-    let (offsets, levels) = speech_levels(&runs, false);
+    let (offsets, levels) = speech_levels(&runs, false, false);
     assert_eq!(
         BidiInfo::reorder_visual(&offsets.iter().map(|&i| levels[i]).collect::<Vec<_>>()),
         vec![0, 2, 1, 3]
     );
+    let translated = ["L", "102:1 ", "Text", "M"].map(|v| Run {
+        text: v.into(),
+        font: (v.len() == 1).then(|| "QPC2BSML".into()),
+        ..Run::default()
+    });
+    let (_, levels) = speech_levels(&translated, false, true);
+    assert!(levels.iter().all(Level::is_ltr));
 }

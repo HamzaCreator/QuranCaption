@@ -1,5 +1,5 @@
 import 'material-icons/iconfont/material-icons.css';
-import { tick } from 'svelte';
+import { mount, tick, unmount } from 'svelte';
 import { transitionUi } from '$lib/components/projectEditor/timeline/timelineTransitions.svelte';
 import {
 	inspector,
@@ -14,7 +14,9 @@ import {
 	SubtitleClip
 } from '$lib/classes/timeline/clips/Clip.svelte';
 import '../../../../../../src/app.css';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
+import { ToolTask } from '$lib/components/modals/background.svelte';
+import { ProjectService } from '$lib/services/project/ProjectService';
 import ModalManager from '$lib/components/modals/ModalManager';
 import { display } from '$lib/runes/display.svelte';
 import { cleanup, render } from 'vitest-browser-svelte';
@@ -146,6 +148,46 @@ afterEach(() => {
 	globalState.settings = originalSettings;
 });
 
+test('returns Space to the player when segmentation is minimized, even if its animation is cancelled', async () => {
+	const project = createProject();
+	project.projectEditorState.currentTab = ProjectEditorTabs.SubtitlesEditor;
+	render(VideoPreviewWorkspace, { showControls: false });
+	await expect.poll(() => previewRequests().some((r) => r.action === 'load')).toBe(true);
+	const host = document.body.appendChild(document.createElement('div'));
+	host.className = 'modal-wrapper';
+	const panel = host.appendChild(document.createElement('div'));
+	panel.className = 'modal-surface';
+	panel.style.cssText = 'width: 240px; height: 160px';
+	const task = new ToolTask(host, () => host.remove());
+	const pill = document.body.appendChild(document.createElement('button'));
+	pill.style.cssText = 'width: 240px; height: 42px';
+	task.pill = pill;
+	vi.spyOn(ProjectService, 'saveAndIndex').mockResolvedValue();
+	try {
+		expect(
+			task.start({ project, operation: 'segmentation', title: 'Segmentation', audio: true })
+		).toBe(true);
+		const confirm = panel.appendChild(document.createElement('button'));
+		confirm.focus();
+		await userEvent.keyboard(' ');
+		expect(previewRequests().some((r) => r.action === 'toggle')).toBe(false);
+		task.hide();
+		await tick();
+		const [motion] = panel.getAnimations();
+		motion.pause();
+		await userEvent.keyboard(' ');
+		await expect.poll(() => previewRequests().some((r) => r.action === 'toggle')).toBe(true);
+		motion.cancel();
+		await expect.poll(() => host.isConnected, { timeout: 1000 }).toBe(false);
+	} finally {
+		task.complete();
+		await task.finish();
+		task.remove();
+		pill.remove();
+		host.remove();
+	}
+});
+
 test('only shows the notice in Style and disables anti-collision without dismissing it', async () => {
 	const project = createProject();
 	const styles = project.content.videoStyle.getStylesOfTarget('global');
@@ -205,6 +247,25 @@ test('retries the preview once on CPU at the cursor and honors a later forced GP
 		.poll(() => previewRequests())
 		.toContainEqual(expect.objectContaining({ action: 'view', renderer: 'gpu' }));
 	expect(previewRequests().filter((r) => r.action === 'stop')).toHaveLength(2);
+});
+
+test('ignores late surface events and stops once when closing a project after GPU failure', async () => {
+	createProject();
+	const error =
+		"Renderer Auto: Limit 'max_compute_workgroup_size_y' value 256 is better than allowed 128";
+	vi.mocked(invoke).mockResolvedValue({ error });
+	const target = document.body.appendChild(document.createElement('div'));
+	const component = mount(VideoPreviewWorkspace, { target, props: { showControls: false } });
+	try {
+		await expect.poll(() => target.textContent).toContain('max_compute_workgroup_size_y');
+		globalState.currentProject = null;
+		window.dispatchEvent(new Event('qc-android-surface'));
+		window.dispatchEvent(new Event('qc-surface'));
+	} finally {
+		await unmount(component);
+		target.remove();
+	}
+	await expect.poll(() => previewRequests().filter((r) => r.action === 'stop')).toHaveLength(1);
 });
 
 test('opens the actual media in the native renderer and releases it on unmount', async () => {

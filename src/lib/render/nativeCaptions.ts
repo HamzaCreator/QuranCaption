@@ -44,6 +44,7 @@ import { subtitleEchoLayers } from './subtitleEcho';
 import {
 	animationKeys,
 	activeMadd,
+	readingStyles,
 	parseAnimation
 } from '$lib/classes/styles/definitions/animations';
 import { normalizeTimedOverlayRanges, screenRanges } from '$lib/services/styles/TimedOverlayRanges';
@@ -71,7 +72,7 @@ type CaptionSource = SceneSource & {
 	localTranslations: Set<string>;
 	ayahs: Map<number, [number, number]>;
 	end: number;
-	references?: ReturnType<typeof speechReferences>;
+	references?: Map<string, ReturnType<typeof speechReferences>>;
 	schedule: ReturnType<typeof videoSchedule>;
 };
 
@@ -673,7 +674,7 @@ function layers(
 				const clips = merged?.clips.filter(
 					(clip): clip is SpeechClip => clip instanceof SpeechClip
 				) ?? [ref];
-				speechContent(source, row, clips, source.references, time);
+				speechContent(source, row, clips, source.references.get(id)!, time);
 			} else if (!(ref instanceof SpeechClip)) {
 				const sources = merged
 					? getMergedClipsWithoutWordOverlap(
@@ -753,7 +754,16 @@ function layers(
 			for (const key of Object.keys(row.styles)) delete row.curves[key];
 			row.styles = Object.assign(base, row.styles);
 		} else applyNativeCss(row, size);
-		if (row.id === 'arabic' && row.styles['verse-number-use-text-color']) {
+		const reading = row.times?.length && readingStyles(row.styles['animation-11']);
+		if (reading) {
+			Object.assign(row.styles, reading);
+			if (row.curves) delete row.curves['text-color'];
+		}
+		if (
+			row.styles[
+				row.id === 'arabic' ? 'verse-number-use-text-color' : 'verse-number-use-translation-color'
+			]
+		) {
 			row.styles['verse-number-color'] = row.styles['text-color'];
 			if (row.curves?.['text-color']) row.curves['verse-number-color'] = row.curves['text-color'];
 			else if (row.curves) delete row.curves['verse-number-color'];
@@ -956,6 +966,15 @@ export function nativeCaptions(
 	const depth = new Map(order.map((id, i) => [id, i - filter]));
 	let startTime = 0,
 		endTime = 0;
+	// Les traductions et les réglages par clip peuvent déplacer les limites de chaque citation.
+	const references =
+		project.kind === 'speech' ? new Map<string, ReturnType<typeof speechReferences>>() : undefined;
+	if (references) {
+		const clips = subs.filter((clip): clip is SpeechClip => clip instanceof SpeechClip);
+		const ranges =
+			bounds && (bounds.cameraRanges ?? [{ start: bounds.startTime, end: bounds.endTime }]);
+		for (const id of targets) references.set(id, speechReferences(clips, ranges, project, id));
+	}
 	const source: CaptionSource = {
 		// Sélectionner une seule fois les styles qui déterminent le texte et les groupes du pilote.
 		pilotCategories: pilotOnly
@@ -1001,10 +1020,7 @@ export function nativeCaptions(
 			if (keys[0].easing) row.curves[name][0][2] = keys[0].easing;
 		},
 		project,
-		references:
-			project.kind === 'speech'
-				? speechReferences(subs.filter((clip): clip is SpeechClip => clip instanceof SpeechClip))
-				: undefined,
+		references,
 		subtitles,
 		schedule,
 		custom,

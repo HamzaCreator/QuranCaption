@@ -10,6 +10,7 @@ import { atomicWrite } from '$lib/platform/atomicWrite';
 import { readTextFile, exists, copyFile, mkdir } from '@tauri-apps/plugin-fs';
 import { v4Path } from '$lib/platform/appData';
 import { join } from '@tauri-apps/api/path';
+import type { LocalModel } from '$lib/services/segmentation/types';
 import { globalState } from '$lib/runes/globalState.svelte';
 import { AnalyticsService } from '$lib/services/app/AnalyticsService';
 import { VersionService } from '$lib/services/app/VersionService.svelte';
@@ -58,6 +59,9 @@ type TransitionSettings = {
 };
 
 export type AutoSegmentationSettings = {
+	localModel?: LocalModel;
+	wordTimingModel?: LocalModel;
+	maddModel?: LocalModel;
 	mode: 'api' | 'local';
 	padLeftMs?: number;
 	padRightMs?: number;
@@ -110,8 +114,9 @@ export type ExportSettings = {
 	parallelCaptureWorkers: number;
 	videoCodec: 'h264' | 'h265';
 	performanceProfile: PerformanceProfile;
-	renderer?: 'auto' | 'gpu' | 'cpu';
+	renderer?: 'auto' | 'gpu' | 'integrated' | 'cpu';
 	randomBackgroundFolder: string;
+	shareTranslationSplits?: boolean;
 	includeQuranCaptionPromotion: boolean;
 	quranCaptionPromotionPosition: 'start' | 'end';
 };
@@ -223,6 +228,9 @@ export default class Settings extends SerializableBase {
 
 	autoSegmentationSettings = $state<AutoSegmentationSettings>({
 		mode: 'api',
+		localModel: 'QuranReciteToText',
+		wordTimingModel: 'QuranReciteToText',
+		maddModel: 'QuranReciteToText',
 		padLeftMs: 100,
 		padRightMs: 200,
 		cloudModel: 'Base',
@@ -392,7 +400,6 @@ export default class Settings extends SerializableBase {
 		if (
 			typeof window !== 'undefined' &&
 			window.parent === window &&
-			location.pathname !== '/exporter' &&
 			'__TAURI_INTERNALS__' in window
 		) {
 			const { cleanPresetCache } = await import('$lib/services/styles/presetFiles');
@@ -699,7 +706,11 @@ export default class Settings extends SerializableBase {
 			shouldSave = true;
 		}
 
-		if (!['auto', 'gpu', 'cpu'].includes(settings.exportSettings.renderer ?? '')) {
+		if (
+			!['auto', 'gpu', 'integrated', 'cpu'].includes(settings.exportSettings.renderer ?? '') ||
+			(settings.exportSettings.renderer === 'integrated' &&
+				import.meta.env.TAURI_ENV_PLATFORM !== 'macos')
+		) {
 			settings.exportSettings.renderer = 'auto';
 			shouldSave = true;
 		}

@@ -202,7 +202,7 @@ export function resolveProjectVideoExportRange(
 }
 
 /**
- * Capture uniquement les préférences utilisées par l'encodeur.
+ * Fige les préférences de rendu et de partage à la demande d’export.
  * @returns {Exportation['preferences']} Options indépendantes des réglages futurs.
  */
 function capturePreferences(): Exportation['preferences'] {
@@ -213,6 +213,7 @@ function capturePreferences(): Exportation['preferences'] {
 		videoCodec,
 		performanceProfile: 'balanced',
 		renderer: settings.renderer ?? 'auto',
+		shareTranslationSplits: settings.shareTranslationSplits,
 		includeQuranCaptionPromotion,
 		quranCaptionPromotionPosition
 	};
@@ -470,7 +471,7 @@ export default class Exporter {
 	 * Lance un export PNG des sous-titres sur une copie isolée du projet.
 	 * @param {Project} sourceProject Projet à exporter.
 	 * @param {TimeRange} [range] Plage de sous-titres entiers.
-	 * @returns {Promise<void>} Promesse résolue après l'ouverture de la fenêtre d'export.
+	 * @returns {Promise<void>} Promesse résolue après l'inscription de l'export dans la file.
 	 */
 	static async exportImages(sourceProject: Project, range?: TimeRange): Promise<void> {
 		const project = sourceProject.clone();

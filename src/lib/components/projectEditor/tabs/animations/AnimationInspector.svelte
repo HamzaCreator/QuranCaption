@@ -1,6 +1,8 @@
 <script lang="ts">
+	import SettingLock from '../styleEditor/SettingLock.svelte';
 	import { panelContext, rememberScroll } from '../../panelContext.svelte';
 	import InspectorSearch from '../InspectorSearch.svelte';
+	import { display } from '$lib/runes/display.svelte';
 	import InspectorHeading from '../../InspectorHeading.svelte';
 	import WordAppearance from '../styleEditor/WordAppearance.svelte';
 	import { tick, type Snippet } from 'svelte';
@@ -179,6 +181,11 @@
 		};
 	});
 
+	/** @returns {void} Reveal the first matching setting from either search bar. */
+	export function openFirst(): void {
+		if (results.length) void reveal(results[0]);
+	}
+
 	let inspectorElement = $state<HTMLElement>();
 	$effect(() => {
 		void family;
@@ -193,16 +200,18 @@
 	bind:this={inspectorElement}
 	class="inspector flex flex-col bg-secondary text-primary text-[13px]"
 >
-	<div class="studio-search">
-		<InspectorSearch
-			library
-			bind:query={filters.query}
-			label={$labels.search()}
-			onkeydown={(e) => {
-				if (e.key === 'Enter' && results.length) void reveal(results[0]);
-			}}
-		/>
-	</div>
+	{#if !display.compact}
+		<div class="studio-search">
+			<InspectorSearch
+				library
+				bind:query={filters.query}
+				label={$labels.search()}
+				onkeydown={(e) => {
+					if (e.key === 'Enter') openFirst();
+				}}
+			/>
+		</div>
+	{/if}
 	{#if results.length}
 		<div class="overflow-y-auto px-2">
 			{#each results as result (result)}
@@ -300,9 +309,7 @@
 					{#if family === 13}
 						<CameraControls {scope} />
 					{:else if selected.paused}
-						<button class="py-2 text-accent" type="button" onclick={() => browseAnimation(13)}
-							>{$labels.cameraPaused()} → {$labels.cameraTab()}</button
-						>
+						<SettingLock source={{ family: 13, name: $labels.cameraTab() }} />
 					{:else if animation && !cut}<AnimationControls {scope} {family} {animation} />{/if}
 					{#if animation && !animationDesign(family, animation.variant)}
 						{#if family === 11 && !isMadd(family, animation.variant)}

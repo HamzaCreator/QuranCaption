@@ -1,4 +1,11 @@
-# The Fourteen Text and Screen Combinations
+# Animation presets
+
+For grey text that turns white word by word, choose **Cumulative Reading → Apply Full Look**. This
+uses **Progressive Reading** and requires Arabic word timings. To include a translation,
+[link its words](../traductions/lier-les-mots.md). **Apply Animation Only** keeps the original text
+color.
+
+## The Fourteen Text and Screen Combinations
 
 In **Animations → Presets**, check the target, scope, and appearance to apply. The values describe
 the intended screen accent for the full look. The animation-only version preserves the existing

@@ -344,7 +344,7 @@ export function catalogue(
 		);
 	section(
 		{ area: sub, group: 'tools', kind: 'recitation' },
-		'editor.autoSegment editor.nativeTiming editor.captionDesk.introTitle editor.captionDesk.byLength editor.captionDesk.wbw editor.captionDesk.rules editor.captionDesk.semantic editor.captionDesk.guided editor.removeAllSubtitles editor.captionDesk.watch',
+		'editor.autoSegment editor.nativeTiming editor.captionDesk.introTitle editor.captionDesk.byLength editor.captionDesk.gaps editor.captionDesk.wbw editor.captionDesk.rules editor.captionDesk.semantic editor.captionDesk.guided editor.removeAllSubtitles editor.captionDesk.watch',
 		'editor.captionDesk.tools'
 	);
 	section(
@@ -404,7 +404,7 @@ export function catalogue(
 	);
 	section(
 		{ area: tr, group: 'workspace', kind: 'recitation' },
-		'editor.translationDesk.reportIssue'
+		'editor.translationDesk.reportIssue editor.translationDesk.ignoreIssue'
 	);
 	section({ area: style, group: 'presets' }, 'editor.presetsLabel style.savePreset');
 	section({ area: style, group: 'merge' }, 'style.studio.merge', 'style.studio.textTab');
@@ -433,6 +433,13 @@ export function catalogue(
 			label('style.wordStyles.' + field),
 			[s.wordStyles.title()]
 		);
+	add(
+		{ area: style, group: 'customText', field: 'custom-text-direction' },
+		'style:custom-text-direction',
+		getStyleName('custom-text-direction', ll),
+		[e.customText()],
+		getStyleDescription('custom-text-direction', ll)
+	);
 	for (const [group, defs] of [
 		['global', globalStyles],
 		['arabic', subtitles]
@@ -467,23 +474,27 @@ export function catalogue(
 					/^(riwayah|mushaf-style|word-(translation|phonetics)|basmala|istiadha|show-decorative|decorative-brackets|show-verse|verse-number)/.test(
 						id
 					);
+				const speechBrackets = speech && id.includes('decorative-brackets');
 				const translated =
-					group === 'arabic' &&
-					[
-						'text-direction',
-						'verse-number-position',
-						'verse-number-format',
-						'verse-number-numeral-system'
-					].includes(id);
+					speechBrackets ||
+					(group === 'arabic' &&
+						[
+							'text-direction',
+							'verse-number-use-translation-color',
+							'verse-number-position',
+							'verse-number-format',
+							'verse-number-numeral-system'
+						].includes(id));
 				const prop: Route = {
 					...route,
 					group: translated ? 'translation' : route.group,
 					field: id,
-					kind: ['salawat-as-symbol', 'text-orientation'].includes(id)
-						? 'speech'
-						: quran
-							? 'recitation'
-							: kind
+					kind:
+						speechBrackets || ['salawat-as-symbol', 'text-orientation'].includes(id)
+							? 'speech'
+							: quran && id !== 'verse-number-use-translation-color'
+								? 'recitation'
+								: kind
 				};
 				add(
 					prop,
@@ -706,7 +717,7 @@ export function catalogue(
 	);
 	section(
 		{ area: output, choice: 'video', group: 'range', kind: 'recitation' },
-		'export.verseRangeMode export.meaningRangeMode export.exportOnlyRecitation export.recitationMinimumSilence export.recitationCutMargin',
+		'export.verseRangeMode export.meaningRangeMode export.shareTranslationSplits export.exportOnlyRecitation export.recitationMinimumSilence export.recitationCutMargin',
 		'export.videoExportOption'
 	);
 	section(
@@ -740,7 +751,7 @@ export function catalogue(
 	for (const [setting, keys] of Object.entries({
 		theme: 'settings.preferences.look',
 		'default-values': 'settings.preferences.edit',
-		'ai-key': 'settings.preferences.ai',
+		'local-ai': 'settings.preferences.ai',
 		backup: 'settings.preferences.data settings.exportAllProjects',
 		bug: 'settings.preferences.bug',
 		idea: 'settings.preferences.idea',

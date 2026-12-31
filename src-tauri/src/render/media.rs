@@ -484,11 +484,6 @@ impl Visualizer {
 }
 
 impl ProjectMedia {
-    /// Indique si la scène utilise un visualiseur alimenté par les pistes audio.
-    pub(super) fn has_visualizer(&self) -> bool {
-        self.visualizer.is_some()
-    }
-
     /// Met à jour les réglages des clips sans refaire la résolution des fichiers ou des pistes.
     pub(super) fn set_composition(&mut self, mut composition: Composition) {
         self.screen = composition.screen;

@@ -48,7 +48,7 @@ export const load = async () => {
 	}
 	// Les deux surfaces de rendu doivent résoudre les mêmes noms dès la première image.
 	await Promise.all([
-		!embedded && location.pathname !== '/exporter' && loadHafsSmart().catch(console.warn),
+		!embedded && loadHafsSmart().catch(console.warn),
 		Settings.load(),
 		RecitersManager.loadReciters(),
 		SpeakersManager.loadSpeakers(),
@@ -57,7 +57,7 @@ export const load = async () => {
 		AnalyticsService.diagnose('startup', 'initialize', error);
 		throw error;
 	});
-	if (!embedded && location.pathname !== '/exporter' && !exportsLoaded) {
+	if (!embedded && !exportsLoaded) {
 		exportsLoaded = true;
 		if (isTauri() && globalState.settings && !globalState.settings.legacySettingsImported) {
 			const { migrateSettings } = await import('$lib/services/project/migration/settings');
@@ -79,15 +79,23 @@ Quran.load();
 QPCFontProvider.loadImportedFonts();
 
 // La première synchronisation est gérée par l’écran d’accueil.
-if (!embedded && location.pathname !== '/exporter')
-	window.setInterval(() => void syncLibrary(), 24 * 60 * 60 * 1000);
+if (!embedded) window.setInterval(() => void syncLibrary(), 24 * 60 * 60 * 1000);
 
-// main.ts ou entrypoint
+let errorDialogOpen = false;
 window.addEventListener('error', (event) => {
 	event.preventDefault();
+	const error = event.error ?? event.message;
 	if (import.meta.env.PROD)
-		AnalyticsService.trackError(event.error, 'exception', event.lineno, event.colno);
-	showErrorDialog(event.error);
+		AnalyticsService.trackError(error, 'exception', event.lineno, event.colno, event.filename);
+	// Le navigateur reporte ces mesures à l’image suivante, sans exception applicative.
+	if (
+		event.error == null &&
+		(event.message === 'ResizeObserver loop completed with undelivered notifications.' ||
+			event.message === 'ResizeObserver loop limit exceeded')
+	)
+		return;
+	console.error(error);
+	if (!errorDialogOpen) void showErrorDialog(error);
 });
 
 window.addEventListener('unhandledrejection', (event) => {
@@ -95,8 +103,12 @@ window.addEventListener('unhandledrejection', (event) => {
 	if (import.meta.env.PROD) AnalyticsService.trackError(event.reason, 'rejection');
 });
 
-function showErrorDialog(error: unknown) {
-	console.error(error);
+/**
+ * @param {unknown} error Première erreur de la série.
+ * @returns {Promise<void>} Autorise une nouvelle alerte à la fermeture de la précédente.
+ */
+async function showErrorDialog(error: unknown): Promise<void> {
+	errorDialogOpen = true;
 	let details = '';
 	try {
 		if (error != null) details = JSON.stringify(error, Object.getOwnPropertyNames(error), 2);
@@ -104,7 +116,14 @@ function showErrorDialog(error: unknown) {
 		// Circular objects cannot be displayed as JSON.
 	}
 
-	const L = i18nObject('en'); // fallback to English for error cases
-
-	ModalManager.errorModal(L.common.unexpectedError(), L.common.sorryErrorMessage(), details);
+	try {
+		const L = i18nObject('en'); // fallback to English for error cases
+		await ModalManager.errorModal(
+			L.common.unexpectedError(),
+			L.common.sorryErrorMessage(),
+			details
+		);
+	} finally {
+		errorDialogOpen = false;
+	}
 }

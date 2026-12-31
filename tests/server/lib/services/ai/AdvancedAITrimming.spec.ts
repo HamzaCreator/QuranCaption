@@ -11,6 +11,7 @@ import {
 	type AdvancedTrimVerseCandidate,
 	validateAdvancedTrimBatchResult
 } from '$lib/services/ai/AdvancedAITrimming';
+import { exportSplits, fetchCommunitySplits } from '$lib/services/translations/communitySplits';
 import { lookupTrims, linkPublishedTrims, reportTrim } from '$lib/services/ai/trimCache';
 import { Edition } from '$lib/classes/translations/Edition';
 import { SubtitleClip } from '$lib/classes/timeline/clips/Clip.svelte';
@@ -74,6 +75,63 @@ beforeEach(() => {
 });
 
 describe('AdvancedAITrimming batches', () => {
+	it('keeps 49 complete verses when one of 50 has a coverage gap, without editing the project', () => {
+		const edition = new Edition('key', 'edition', 'Author', 'English', 'ltr', '', '', '', '');
+		const candidates = Array.from({ length: 50 }, (_, index) => {
+			const candidate = createCandidate(index, 3);
+			candidate.sourceTranslation = 'one two three';
+			candidate.subtitles = [0, 1].map(
+				(i) =>
+					new SubtitleClip(i * 1000, (i + 1) * 1000, 1, index + 1, i, i, 'نص', [], false, i === 1, {
+						[edition.name]: new VerseTranslation(candidate.sourceTranslation, 'to review')
+					})
+			);
+			candidate.segments = candidate.subtitles.map((subtitle, i) => ({
+				i,
+				subtitle,
+				arabic: subtitle.text,
+				wordByWordEnglish: [],
+				needsAi: true,
+				lockedRange: null,
+				existingText: candidate.sourceTranslation
+			}));
+			return candidate;
+		});
+		const [batch] = buildAdvancedTrimBatches(candidates, '', 'none', 0, Infinity, 500);
+		const verses = candidates.map(({ verseKey }, i) => ({
+			verseKey,
+			segments: [
+				{ i: 0, text: i === 9 ? 'one' : 'one two' },
+				{ i: 1, text: 'three' }
+			]
+		}));
+		const issue = vi.fn();
+		const check = validateAdvancedTrimBatchResult(batch, { verses }, edition, issue);
+		expect(check.validVerses).toHaveLength(49);
+		expect(check.validVerses.some((v) => v.candidate.index === 9)).toBe(false);
+		expect(issue).toHaveBeenCalledWith('trim_gap');
+		for (const v of candidates)
+			for (const clip of v.subtitles)
+				expect(clip.translations[edition.name]).toMatchObject({
+					text: 'one two three',
+					status: 'to review'
+				});
+		verses[9].segments[0].text = 'one two three';
+		expect(
+			validateAdvancedTrimBatchResult(batch, { verses }, edition, issue).validVerses
+		).toHaveLength(49);
+		expect(issue).toHaveBeenCalledWith('trim_duplicate_range');
+		expect(
+			validateAdvancedTrimBatchResult(
+				batch,
+				{ verses: [...verses.slice(0, 9), ...verses.slice(10)] },
+				edition,
+				issue
+			).validVerses
+		).toHaveLength(49);
+		expect(issue).toHaveBeenCalledWith('trim_missing_verse');
+	});
+
 	it('links only exact server results, persists the reference and reports no project content', async () => {
 		const edition = new Edition('key', 'edition', 'Author', 'English', 'ltr', '', '', '', '');
 		const source = 'one two three';
@@ -604,6 +662,75 @@ it('review audit - does not demand text from outside a partial recitation', () =
 	expect(validation.validVerses).toHaveLength(1);
 	const result = applyAdvancedTrimValidationSuccess(edition, validation.validVerses, project);
 	expect(result.erroredSegments).toBe(0);
+});
+
+it('reuses one segment across cuts, then lets the AI replace the entire incomplete split', async () => {
+	const edition = new Edition('key', 'edition', 'Author', 'English', 'ltr', '', '', '', '');
+	const source = 'one two three';
+	const left = new VerseTranslation(source, 'to review');
+	const right = new VerseTranslation(source, 'to review');
+	const project = projectWithTranslation(edition, left);
+	project.content.projectTranslation.addedTranslationEditions.push(edition);
+	project.content.projectTranslation.versesTranslations[edition.name] = { '1:1': source };
+	const track = project.content.timeline.getRecitationTrack();
+	(track.clips[0] as SubtitleClip).isLastWordsOfVerse = false;
+	track.clips.push(
+		new SubtitleClip(1000, 2000, 1, 1, 2, 3, 'نص', [], false, true, { [edition.name]: right })
+	);
+	vi.spyOn(project.content.videoStyle, 'doesTargetStyleExist').mockReturnValue(true);
+	const fetch = vi.fn().mockResolvedValueOnce(Response.json([[{ range: [0, 1] }, null]]));
+	vi.stubGlobal('localStorage', { getItem: () => 'auth' });
+	vi.stubGlobal('fetch', fetch);
+	try {
+		expect(await fetchCommunitySplits(project, edition)).toBe(1);
+		expect(left).toMatchObject({ text: 'one two', status: 'community' });
+		expect(right.status).toBe('to review');
+		const [candidate] = buildAdvancedTrimVerseCandidates(edition, false, project);
+		const [batch] = buildAdvancedTrimBatches([candidate], '', 'none', 0, Infinity);
+		expect(batch.request.verses[0].segments.map((s) => [s.needsAi, s.lockedRange])).toEqual([
+			[true, null],
+			[true, null]
+		]);
+		const result = validateAdvancedTrimBatchResult(
+			batch,
+			{
+				verses: [
+					{
+						verseKey: '1:1',
+						segments: [
+							{ i: 0, text: 'one' },
+							{ i: 1, text: 'two three' }
+						]
+					}
+				]
+			},
+			edition
+		);
+		expect(
+			applyAdvancedTrimValidationSuccess(edition, result.validVerses, project).appliedSegments
+		).toBe(2);
+		expect(left).toMatchObject({ text: 'one', status: 'ai trimmed' });
+		const all = [{ start: 0, end: 2000 }];
+		expect(exportSplits(project, all)).toEqual([]);
+		left.status = 'reviewed';
+		left.manuallyEdited = true;
+		expect(exportSplits(project, [{ start: 1000, end: 2000 }])).toEqual([]);
+		expect(exportSplits(project, all)).toMatchObject([{ range: [0, 0], timing: [0, 1000] }]);
+		project.content.layerFlags[edition.name] = { hidden: true };
+		expect(exportSplits(project, all)).toEqual([]);
+		delete project.content.layerFlags[edition.name];
+		right.selectRange(source, 2, 2);
+		expect(exportSplits(project, all)).toEqual([]);
+		left.selectRange(source, 0, 1);
+		left.isBruteForce = true;
+		expect(exportSplits(project, all)).toEqual([]);
+		left.isBruteForce = false;
+		edition.personal = 'local';
+		expect(exportSplits(project, all)).toEqual([]);
+	} finally {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	}
 });
 
 it('skips completed community splits unless the user includes completed translations', () => {

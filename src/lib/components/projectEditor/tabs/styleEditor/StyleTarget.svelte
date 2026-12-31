@@ -10,7 +10,9 @@
 		isSubtitleLayer,
 		timelineAssetSelection
 	} from '$lib/editor/selection/textSelection.svelte';
-	import LL from '$lib/i18n/i18n-svelte';
+	import LL, { locale } from '$lib/i18n/i18n-svelte';
+	import { studioPresets } from '$lib/i18n/studioPresets';
+	import { detectAll } from 'tinyld/light';
 	import { getStyleName } from '$lib/i18n/styleMapper';
 	import { globalState } from '$lib/runes/globalState.svelte';
 	import {
@@ -114,7 +116,30 @@
 					? $LL.editor.customText()
 					: getStyleName(styleLabelId(layer, speech), $LL)
 	);
-	const primary = $derived(speech ? $LL.editor.normalText() : $LL.editor.arabic());
+	const primary = $derived.by(() => {
+		if (!speech) return $LL.editor.arabic();
+		let language = project.detail.audioLanguage;
+		// « ar » est aussi la valeur initiale des projets saisis ou importés sans détection.
+		if (!language || language === 'ar' || language === 'und') {
+			let sample = '';
+			for (const clip of globalState.getSpeechClips) {
+				for (const part of clip.parts) {
+					if (part.type === 'text' && part.text.trim()) sample += ' ' + part.text.trim();
+				}
+				if (sample.length >= 1000) break;
+			}
+			const [best, next] = detectAll(sample.slice(0, 1000));
+			if (!best || (next && (sample.length < 20 || best.accuracy < 1.5 * next.accuracy)))
+				return $studioPresets.source();
+			language = best.lang;
+		}
+		if (language === 'ar') return $LL.editor.arabic();
+		if (!/^[a-z]{2,3}$/i.test(language)) return $studioPresets.source();
+		return (
+			new Intl.DisplayNames($locale, { type: 'language', fallback: 'none' }).of(language) ??
+			$studioPresets.source()
+		);
+	});
 	const editions = $derived(globalState.getProjectTranslation.addedTranslationEditions);
 	const label = $derived.by(() => {
 		if (mixed)
@@ -126,7 +151,7 @@
 	});
 </script>
 
-<div class="targets" class:animations>
+<div class="targets">
 	<div class="switcher" role="group" aria-label={$LL.editor.chooseTarget()} use:choiceKeys>
 		{#each ['arabic', 'translation', 'global'] as id (id)}
 			{@const translation = id === 'translation'}
@@ -216,13 +241,6 @@
 </div>
 
 <style>
-	@media (width >= 64rem) {
-		.targets.animations {
-			display: grid;
-			grid-template-columns: minmax(0, 1fr);
-			grid-template-rows: auto minmax(40px, auto);
-		}
-	}
 	.switcher {
 		display: grid;
 		grid-template-columns: 1fr 1.45fr 1fr;

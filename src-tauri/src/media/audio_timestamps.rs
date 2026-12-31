@@ -127,21 +127,8 @@ fn probe_audio_for_retime(file_path_str: &str) -> (String, String, u32, u32, u32
     (codec, profile, sample_rate, tb_num, tb_den, bit_rate)
 }
 
-/// Régénère des timestamps audio contigus (PTS == temps réel du contenu) en
-/// remuxant le fichier sur place. Le flux vidéo éventuel est toujours copié tel
-/// quel (jamais de ré-encodage vidéo).
-///
-/// Deux stratégies :
-/// - **Sans perte (préférée)** : pour l'AAC (taille de trame fixe) avec une base
-///   de temps audio `1/sample_rate` — cas dominant (mp4/m4a) — on réécrit
-///   uniquement les timestamps des paquets via le bitstream filter `setts`, en
-///   COPIANT le flux (`-c copy`). Aucun ré-encodage : pas de perte, pas de
-///   gonflement du débit, quasi instantané.
-/// - **Repli (ré-encodage)** : sinon, on ré-encode l'audio avec `asetpts=N/SR/TB`
-///   en PRÉSERVANT le débit source (pas de gonflement).
-///
-/// Vérifie si le fichier contient une piste vidéo avant de choisir le mappage.
-/// Retourne `None` si FFprobe échoue pour conserver le comportement par extension.
+/// Vérifie si le fichier contient une piste vidéo. Retourne `None` si FFprobe
+/// échoue pour conserver le comportement par extension.
 fn has_video_stream(file_path: &str) -> Option<bool> {
     crate::media::ffmpeg::run_media_ffprobe(&[
         "-v",
@@ -158,6 +145,19 @@ fn has_video_stream(file_path: &str) -> Option<bool> {
     .map(|output| !output.trim().is_empty())
 }
 
+/// Régénère des timestamps audio contigus (PTS == temps réel du contenu) en
+/// remuxant le fichier sur place. Le flux vidéo éventuel est toujours copié tel
+/// quel (jamais de ré-encodage vidéo).
+///
+/// Deux stratégies :
+/// - **Sans perte (préférée)** : pour l'AAC (taille de trame fixe) avec une base
+///   de temps audio `1/sample_rate` — cas dominant (mp4/m4a) — on réécrit
+///   uniquement les timestamps des paquets via le bitstream filter `setts`, en
+///   COPIANT le flux (`-c copy`). Aucun ré-encodage : pas de perte, pas de
+///   gonflement du débit, quasi instantané.
+/// - **Repli (ré-encodage)** : sinon, on ré-encode l'audio avec `asetpts=N/SR/TB`
+///   en PRÉSERVANT le débit source (pas de gonflement).
+///
 /// Remplacement sur place (temp -> rename), sans ré-encodage vidéo.
 #[tauri::command]
 pub fn normalize_audio_timestamps(file_path: String) -> Result<(), String> {

@@ -32,6 +32,7 @@
 	import { inputHistory, scrubNumber } from '../../inputHistory';
 	import KeyframeControls from '../styleEditor/KeyframeControls.svelte';
 	import { lineConstraint, styleLabelId } from '../styleEditor/styleDependencies';
+	import SettingLock from '../styleEditor/SettingLock.svelte';
 
 	let {
 		layer,
@@ -457,9 +458,7 @@
 		</div>
 	</div>
 	{#if blocked}
-		<p role="status" class="px-4 text-xs leading-relaxed text-red-400!">
-			{$LL.style.incompatibleWith({ setting: getStyleName('verse-number-new-line', $LL) })}
-		</p>
+		<SettingLock source="verse-number-new-line" />
 	{/if}
 {/snippet}
 
@@ -482,7 +481,7 @@
 					bind:this={textField}
 					data-text-content
 					rows="3"
-					dir="auto"
+					dir={customClip?.getTextDirection(time) ?? 'auto'}
 					aria-label={$LL.editor.customText()}
 					class="block w-full resize-y rounded border border-color bg-primary p-2 text-sm text-primary"
 					use:inputHistory={'edit custom text'}

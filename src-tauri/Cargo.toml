@@ -1,6 +1,6 @@
 [package]
 name = "qurancaption"
-version = "4.1.4"
+version = "4.1.8"
 description = "Transform Quranic recitations into stunning captioned videos with professional quality subtitles and translations in 40+ languages."
 authors = ["Rayane STASZEWSKI"]
 license = "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)"
@@ -50,6 +50,11 @@ futures-util = "0.3"
 sysinfo = "0.30"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+crash-handler = "0.8.1"
+minidumper = "0.11.0"
+minidump = "0.28.1"
+minidump-processor = { version = "0.28.1", default-features = false }
+minidump-unwind = "0.28.1"
 tauri-plugin-single-instance = { version = "2.4.0", features = ["deep-link"] }
 font-kit = "0.14.3"
 rodio = { version = "0.20.1", default-features = false, features = ["symphonia-all"] }
@@ -68,6 +73,7 @@ ttf-parser = "0.25.1"
 keyring = { version = "3.6.2", features = ["apple-native"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
+wgpu = { version = "26.0.1", optional = true, default-features = false, features = ["gles"] }
 tauri-plugin-android-media = { path = "plugins/android-media" }
 jni = "0.21"
 ndk-context = "0.1"
@@ -128,6 +134,7 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSGraphics", "NSResponder", "NSView"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+crash-context = "0.8.1"
 naga = { version = "26", features = ["wgsl-in", "msl-out"] }
 
 [target.'cfg(windows)'.dependencies]

@@ -19,6 +19,12 @@ keep an existing highlight such as Reading Bar.
    found nothing, check the audio and [word timing](../coran/temps-des-mots.md) for this occurrence.
    Only vowels with a suitable letter connection inside the word can stretch.
 
+## Update the local aligner
+
+The optional [local aligner update](../coran/temps-des-mots.md) uses letter timings to place
+stretches. The update is permanent and preserves saved intervals. Choose **Calculate phoneme
+timings** to recalculate them.
+
 ## Correct one vowel without retiming the word
 
 Select the Arabic clip, choose **Show timing** below the preview and find **Madd Stretch**. Drag the

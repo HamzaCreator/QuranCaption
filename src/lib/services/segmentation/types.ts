@@ -100,6 +100,11 @@ export type ImportedSegmentationParseResult = {
 /**
  * Mode de traitement de la segmentation.
  */
+export const localModels = [
+	{ value: 'QuranReciteToText', label: 'QuranReciteToText' },
+	{ value: 'Tilawa', label: 'Tilawa v6' }
+] as const;
+export type LocalModel = (typeof localModels)[number]['value'];
 export type SegmentationMode = 'api' | 'local';
 export type SubtitleApplicationMode = 'replace' | 'align' | 'append';
 export type MultiAlignerModel = 'Base' | 'Large';
@@ -117,9 +122,9 @@ export type LocalSegmentationStatus =
 				| 'missing'
 				| 'retry'
 				| 'storage'
-				| 'invalid'
-				| 'ready';
+				| 'invalid';
 	  }
+	| { state: 'ready'; letters?: boolean }
 	| { state: 'downloading'; progress: number };
 export type SegmentationDraft = {
 	clips: (
@@ -143,6 +148,7 @@ export type AutoSegmentationOptions = {
 	padLeftMs?: number;
 	padRightMs?: number;
 	cloudModel?: MultiAlignerModel;
+	localModel?: LocalModel;
 	device?: SegmentationDevice;
 	riwayah?: SegmentationRiwayah;
 	includeWbwTimestamps?: boolean;
@@ -152,6 +158,8 @@ export type AutoSegmentationOptions = {
 };
 
 export type SegmentationDiagnosticCode =
+	| 'syntax_error'
+	| 'invalid_input'
 	| 'invalid_response'
 	| 'conflict'
 	| 'empty_response'

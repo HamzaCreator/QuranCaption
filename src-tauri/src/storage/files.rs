@@ -196,7 +196,10 @@ pub fn move_file(source: String, destination: String) -> Result<(), String> {
                 let mut temp_os = dest_path.as_os_str().to_os_string();
                 temp_os.push(".part");
                 let temp_path = std::path::PathBuf::from(temp_os);
-                std::fs::copy(&source_path, &temp_path).map_err(|e| e.to_string())?;
+                if let Err(error) = std::fs::copy(&source_path, &temp_path) {
+                    let _ = std::fs::remove_file(&temp_path);
+                    return Err(error.to_string());
+                }
                 if let Err(error) = std::fs::rename(&temp_path, &dest_path) {
                     let _ = std::fs::remove_file(&temp_path);
                     return Err(error.to_string());

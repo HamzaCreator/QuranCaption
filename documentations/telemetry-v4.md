@@ -29,9 +29,12 @@ extrapolée à partir des schémas antérieurs.
 
 Pour `resources_finished` et les diagnostics associés, `resource_pack` distingue les trois packs
 QPC, la calligraphie, les riwayat, le mot à mot et la catégorie générique `translation`.
-`resource_step` précise l’opération, `diagnostic_code`, `http_status` et `os_code` sa cause. Aucune
-URL, aucun chemin, texte ni identifiant d’édition ne sont transmis. Le bilan `startup` résume le
-démarrage et ne représente pas une tentative supplémentaire de téléchargement.
+`resource_step` précise l’opération, `diagnostic_code`, `http_status` et `os_code` sa cause. En cas
+d’échec, `provider` identifie le catalogue (`qc`, `enc`, `packs`). Le bilan indique le numéro de
+tentative côté application et les derniers nombres d’octets connus. La lecture, le décodage,
+l’aperçu et la suppression peuvent aussi produire un diagnostic. Aucune URL, aucun chemin, texte ni
+identifiant d’édition ne sont transmis. Le bilan `startup` résume le démarrage et ne représente pas
+une tentative supplémentaire de téléchargement.
 
 ## Diagnostics d’erreur
 
@@ -63,22 +66,30 @@ erreur 502 du service donne par exemple `hugging_face`, `service_unavailable` et
 traitements en échec sur cet événement, même lorsque le diagnostic associé a été dédupliqué. Les
 détails copiables et la trace des étapes restent sur l'appareil.
 
-À l’étape `apply` de la segmentation, `invalid_word_reference` et `invalid_word_timing` signalent
-des repères de mots écartés. `invalid_segment_reference`, `invalid_segment_timing` et
-`segment_error` signalent des passages exclus. Une réponse vide donne `empty_response` et l’absence
-de sous-titres exploitables après préparation donne `no_usable_clips`. Chaque cause est comptée une
-fois par traitement. Une application avec exclusions est classée `partial`, même sans ouvrir la
-vérification.
+Filtrer aussi `ai_segmentation_finished` sur `operation = segmentation` pour exclure le découpage
+`subtitle_split`. Dans l’éditeur, `completed_count` compte les sous-titres appliqués, `failed_count`
+les passages rejetés et `needs_review_count` les sous-titres à vérifier dans le brouillon. Une
+application avec exclusions est classée `partial`. Ouvrir la vérification ne change pas le résultat.
+
+À l’étape `import`, `syntax_error` signale un JSON illisible et `invalid_input` une structure
+incompatible. Un `segment_error` à l’étape `response` indique que le moteur cloud a lui-même signalé
+une erreur sur un passage. À l’étape `apply`, `invalid_word_reference` et `invalid_word_timing`
+signalent des repères écartés. `invalid_segment_reference` et `invalid_segment_timing` signalent des
+passages exclus. Une réponse vide donne `empty_response` et l’absence de sous-titres exploitables
+après préparation donne `no_usable_clips`.
 
 Un diagnostic décrit un incident qui peut être suivi d’une reprise. Quand `workflow_id` est présent,
-le rapprocher du résultat final du même traitement. Les installations FFmpeg gardent leurs
-événements `media_tools_detection_failed` et `media_tools_install_failed`. Le bilan `error` compte
-séparément les exceptions et rejets à la sortie.
+le rapprocher du résultat final du même traitement. Les outils multimédias utilisent
+`media_tools_detection_failed` et `media_tools_install_failed`. Sur Windows, `operation` vaut
+`yt-dlp` ou `deno` pour ces outils et reste absent pour FFmpeg et FFprobe. `diagnostic_step`
+distingue installation, réparation et mise à jour. La phase, l’étape native, le format, la version
+de l’outil et la progression complètent les codes disponibles. Le bilan `error` compte séparément
+les exceptions et rejets à la sortie.
 
 La classification est locale. Selon le contexte, elle conserve le statut HTTP, le code système, le
 mode IA, le fournisseur, le numéro de tentative, la durée ou la ligne et la colonne du script. Les
-messages bruts, contenus des réponses, chemins, clés et piles d’appels sont exclus. Une même erreur
-relayée est dédupliquée. Par installation, la file accepte au plus dix diagnostics par minute
+messages bruts, contenus des réponses, chemins, clés et piles d’appels brutes sont exclus. Une même
+erreur relayée est dédupliquée. Par installation, la file accepte au plus dix diagnostics par minute
 glissante et un seul par signature sur quinze minutes, redémarrages compris. Une autre position
 vidéo ou un nouveau traitement ne crée pas une nouvelle signature. Le changement de version permet
 de signaler à nouveau une erreur. Les diagnostics suivent les règles de télémétrie secondaire. Pour
@@ -86,7 +97,24 @@ compter les échecs vidéo, utiliser `video_export_failed`, qui conserve la caus
 code système disponibles même si le diagnostic est dédupliqué. Ne pas additionner ces événements et
 les diagnostics.
 
+Pour les erreurs de l’interface, filtrer sur `operation = javascript`. Le champ `editor_tab` désigne
+l’onglet actif si une session est ouverte. Même pour un code `unknown`, `exception_type` et
+`technical_summary` peuvent préciser le problème. Le résumé conserve uniquement des mots techniques
+de la première ligne et remplace les passages écartés par `...`. Il peut être absent. `call_sites`
+contient au plus six positions, avec les noms des fichiers compilés de l’application quand ils sont
+reconnaissables. Les positions absentes ou nulles sont omises. `burst_count` compte les occurrences
+regroupées avant la première tentative d’envoi. Le quota et la déduplication restent actifs après
+cet envoi. Le volume du tableau compte les événements reçus.
+
 Pour une erreur de rendu, filtrer sur `operation` parmi `preview`, `video_export` et `image_export`.
+Sur Android, filtrer les diagnostics de `video_export` par `diagnostic_code`. À la fin de chaque
+tentative native (`attempt`), `encoder_stall` indique la plus longue attente continue d’écriture
+vers FFmpeg d’au moins cinq secondes (`duration_ms`). `encoder_fallback` signale la décision de
+réessayer en logiciel. `export_retry` donne la cause (`reason` parmi `timeout`, `broken_pipe`,
+`codec` et `gpu`) et la progression avant remise à zéro (`progress_permille` divisé par dix pour
+obtenir le pourcentage). Une reprise en logiciel produit ces deux derniers diagnostics. Les relier
+au résultat final par `workflow_id`. La déduplication et les quotas des diagnostics s’appliquent.
+
 Pour les paniques Rust interceptées, regrouper par `diagnostic_code` (`rust_panic` ou
 `index_out_of_bounds`), `source_module`, `source_line` et `source_column`. Selon les informations
 disponibles, `timeline_ms` situe la trame dans le projet, `array_length` et `array_index` précisent
@@ -119,7 +147,8 @@ anciens peuvent être perdus en cas de saturation. La désactivation locale purg
 attente. L’identifiant d’installation est un UUID pseudonyme, indépendant de Dotty. Dimensions
 communes limitées à l’application, sa version, sa langue, son environnement, la plateforme, le
 système et le schéma. Pas de SDK de capture automatique, de profil, de géolocalisation demandée, de
-contenu ou de message d’erreur. Le serveur de transport voit nécessairement la connexion réseau.
+contenu de projet ou de message d’erreur brut. Le serveur de transport voit nécessairement la
+connexion réseau.
 
 Une sauvegarde locale de session toutes les 15 secondes visibles, aux changements d’onglet et de
 visibilité permet un bilan interrompu au redémarrage avec le même UUID. Les dernières secondes

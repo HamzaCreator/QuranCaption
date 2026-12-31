@@ -8,8 +8,46 @@ use tauri_plugin_android_media::AndroidMediaExt;
 
 struct Native {
     ptr: usize,
-    target: Option<(gpu::Target, wgpu::Device)>,
+    target: Option<(gpu::Target, wgpu::Device, Arc<AtomicBool>)>,
 }
+
+impl Native {
+    /// Vide la file avant de libérer la surface ou de remplacer son lecteur.
+    fn detach(&mut self) {
+        if let Some((target, device, lost)) = self.target.take() {
+            let mut guard = target.lock().unwrap_or_else(|e| e.into_inner());
+            // Une panique de wgpu à la destruction ne doit jamais traverser le callback JNI.
+            let surface = guard.take();
+            if let Err(error) = catch_render(move || {
+                let result = device.poll(wgpu::PollType::Wait);
+                drop(surface);
+                result.map(|_| ()).map_err(err)
+            }) {
+                lost.store(true, Ordering::Release);
+                log::error!("preview detach: {error}");
+            }
+        }
+    }
+}
+
+/// Détache aussi le lecteur en cas d'erreur, même si le holder Android survit.
+pub struct PreviewGuard(pub gpu::Target);
+
+impl Drop for PreviewGuard {
+    fn drop(&mut self) {
+        let mut slot = SURFACE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(native) = slot.as_mut() {
+            if native
+                .target
+                .as_ref()
+                .is_some_and(|(t, ..)| Arc::ptr_eq(t, &self.0))
+            {
+                native.detach();
+            }
+        }
+    }
+}
+
 static SURFACE: Mutex<Option<Native>> = Mutex::new(None);
 
 /// Échange la référence uniquement pendant les callbacks SurfaceHolder. Aucun JNIEnv n'est mémorisé.
@@ -20,13 +58,8 @@ pub unsafe extern "system" fn Java_com_qurancaption_androidmedia_AndroidMediaPlu
     surface: jni::sys::jobject,
 ) {
     let mut slot = SURFACE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(old) = slot.take() {
-        if let Some((target, device)) = old.target {
-            // Même verrou que present, y compris pendant l'acquisition de l'image.
-            let mut guard = target.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = device.poll(wgpu::PollType::Wait);
-            drop(guard.take());
-        }
+    if let Some(mut old) = slot.take() {
+        old.detach();
         ndk_sys::ANativeWindow_release(old.ptr as *mut _);
     }
     if !surface.is_null() {
@@ -40,13 +73,14 @@ pub unsafe extern "system" fn Java_com_qurancaption_androidmedia_AndroidMediaPlu
     }
 }
 
-/// Configure Vulkan sous la protection de la référence du holder.
+/// Configure le moteur sous la protection de la référence du holder.
 pub fn display(_: Window, view: &View, renderer: gpu::Renderer) -> Result<gpu::Gpu, String> {
     for _ in 0..150 {
         let mut slot = SURFACE.lock().map_err(err)?;
         if let Some(native) = slot.as_mut() {
+            native.detach();
             let gpu = gpu::Gpu::with_renderer(Some(native.ptr), view, renderer)?;
-            native.target = Some((gpu.target.clone(), gpu.device.clone()));
+            native.target = Some((gpu.target.clone(), gpu.device.clone(), gpu.lost.clone()));
             return Ok(gpu);
         }
         drop(slot);
@@ -60,7 +94,7 @@ pub fn bind(gpu: &gpu::Gpu, size: [u32; 2]) -> Result<(), String> {
     let mut slot = SURFACE.lock().map_err(err)?;
     if let Some(native) = slot.as_mut().filter(|n| n.target.is_none()) {
         gpu.reattach(native.ptr, size)?;
-        native.target = Some((gpu.target.clone(), gpu.device.clone()));
+        native.target = Some((gpu.target.clone(), gpu.device.clone(), gpu.lost.clone()));
     }
     Ok(())
 }
@@ -95,6 +129,9 @@ pub fn position(view: Option<&mut View>) -> Result<(), String> {
         let [x, y, right, bottom] = v.clip;
         let width = (right - x) as i32;
         let height = (bottom - y) as i32;
+        if width <= 0 || height <= 0 {
+            return Err("viewport".into());
+        }
         plugin()
             .position_preview(x as i32, y as i32, width, height)
             .map_err(err)?;
@@ -345,8 +382,11 @@ impl Pipe {
         Self::open(args, false)
     }
     /// Envoie les trames composées à l'encodeur.
-    pub fn writer(args: Vec<String>) -> Result<(Self, Fifo), String> {
-        Self::open(args, true)
+    pub fn writer(args: Vec<String>, cancel: Arc<AtomicBool>) -> Result<(Self, Fifo), String> {
+        let (pipe, mut input) = Self::open(args, true)?;
+        // Fermer une tentative ne doit pas annuler le job lors d'une reprise.
+        input.stop = cancel;
+        Ok((pipe, input))
     }
     /// Attend le muxage final sans bloquer le thread UI.
     pub fn finish(&mut self) -> Result<(), String> {
@@ -418,26 +458,67 @@ impl Read for Fifo {
         Ok(0)
     }
 }
+thread_local! {
+    // L'écriture et le bilan de la tentative restent sur le même thread d'export.
+    pub(super) static ENCODER_STALL_MS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 impl Write for Fifo {
-    /// Conserve la contre-pression du codec et borne l'attente.
+    /// Chaque écriture partielle relance le délai. Une pause du codec ne perd aucun octet.
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let start = Instant::now();
-        loop {
+        let mut blocked = None;
+        while !self.stop.load(Ordering::Acquire) {
             match self.file.write(buf) {
-                Err(e)
-                    if e.kind() == io::ErrorKind::WouldBlock
-                        && start.elapsed() < Duration::from_secs(8) =>
-                {
-                    self.wait(libc::POLLOUT)
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    let elapsed = blocked.get_or_insert_with(Instant::now).elapsed();
+                    if elapsed >= Duration::from_secs(5) {
+                        let ms = elapsed.as_millis().min(u32::MAX as u128) as u32;
+                        ENCODER_STALL_MS.set(ENCODER_STALL_MS.get().max(ms));
+                    }
+                    if elapsed >= Duration::from_secs(60) {
+                        return Err(io::Error::new(io::ErrorKind::TimedOut, "FFmpegKit FIFO write timeout"));
+                    }
+                    self.wait(libc::POLLOUT);
                 }
                 other => return other,
             }
         }
+        Err(io::Error::other("EXPORT_CANCELLED"))
     }
     /// Le FIFO n'a pas de tampon utilisateur.
     fn flush(&mut self) -> io::Result<()> {
         self.file.flush()
     }
+}
+
+/// Reproduit la lecture tardive de FFmpegKit sur un vrai tube non bloquant.
+#[cfg(test)]
+#[test]
+fn fifo_backpressure() {
+    use std::os::fd::FromRawFd;
+    let mut fds = [0; 2];
+    // Chaque extrémité créée par pipe est transférée à un seul fichier.
+    let (mut reader, file) = unsafe {
+        assert_eq!(libc::pipe(fds.as_mut_ptr()), 0);
+        assert_eq!(libc::fcntl(fds[1], libc::F_SETFL, libc::O_NONBLOCK), 0);
+        (File::from_raw_fd(fds[0]), File::from_raw_fd(fds[1]))
+    };
+    let mut fifo = Fifo { file, session: 0, stop: Arc::default() };
+    let frame: Vec<_> = (0..4_194_304).map(|i| (i % 251) as u8).collect();
+    let consumer = thread::spawn(move || {
+        let mut bytes = vec![0; 100];
+        reader.read_exact(&mut bytes).unwrap();
+        thread::sleep(Duration::from_secs(9));
+        reader.read_to_end(&mut bytes).unwrap();
+        bytes
+    });
+    fifo.write_all(&frame).unwrap();
+    assert!(ENCODER_STALL_MS.take() >= 5_000);
+    assert_eq!(ENCODER_STALL_MS.get(), 0);
+    fifo.stop.store(true, Ordering::Release);
+    assert_eq!(fifo.write_all(&frame).unwrap_err().to_string(), "EXPORT_CANCELLED");
+    drop(fifo);
+    assert!(consumer.join().unwrap() == frame);
 }
 
 #[derive(Default)]

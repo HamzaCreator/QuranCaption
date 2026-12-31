@@ -26,6 +26,16 @@ export function settingTargets(ll: TranslationFunctions, compact: boolean): Resu
 			: []),
 		['default-values', ll.settings.showTimelineVideoThumbnails(), 'thumbnail', 'timeline'],
 		...(!isIOS ? [['default-values', t.renderer(), 'renderer', 'GPU CPU WARP Vulkan']] : []),
+		...(isAndroid
+			? [
+					[
+						'default-values',
+						t.previewCompatibility(),
+						'preview-compatibility',
+						'OpenGL ES Vulkan Mali'
+					]
+				]
+			: []),
 		['default-values', t.duration(), 'transition', 'transition fade fondu'],
 		['default-values', ll.settings.defaultExportFileName(), 'filename', 'variables'],
 		['default-values', ll.settings.defaultYouTubeMetadata(), 'youtube'],
@@ -41,6 +51,13 @@ export function settingTargets(ll: TranslationFunctions, compact: boolean): Resu
 		['ai-key', ll.export.advancedSettings() + '  ' + ll.settings.reasoningEffort(), 'advanced'],
 		['transcript-key', t.audio() + '  Groq', 'groq', 'Speech audio API'],
 		['transcript-key', t.audio() + '  ElevenLabs', 'elevenlabs', 'Speech audio API'],
+		[
+			'local-ai',
+			t.localAi() + '  ' + t.localWords(),
+			'wordTimingModel',
+			'Tilawa QRTT QuranReciteToText timestamps'
+		],
+		['local-ai', t.localAi() + '  Madd Stretch', 'maddModel', 'Tilawa QRTT QuranReciteToText'],
 		['ai-batches', t.queries(), '', 'batch lots'],
 		['hugging-face', 'Hugging Face', '', 'GPU segmentation'],
 		['quran-foundation', 'Quran.com', '', 'Reflect'],
@@ -51,6 +68,7 @@ export function settingTargets(ll: TranslationFunctions, compact: boolean): Resu
 		['support', 'Discord', 'community'],
 		['backup', ll.settings.importBackup(), '', 'JSON'],
 		['bug', t.renderLog(), 'render-log', 'logs diagnostics crash GPU panic journaux'],
+		...(!isIOS ? [['bug', t.crashAuto(), 'automatic-crashes', 'crash dump diagnostic']] : []),
 		['review', t.review(), '']
 	] as Result[];
 }

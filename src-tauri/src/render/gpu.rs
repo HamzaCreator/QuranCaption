@@ -12,7 +12,84 @@ pub(super) enum Renderer {
     #[default]
     Auto,
     Gpu,
+    Integrated,
     Cpu,
+    #[cfg(target_os = "android")]
+    #[serde(skip)]
+    Gles,
+}
+
+/// Le seul calcul Android, la conversion YUV, utilise des groupes de 8 × 16 × 1.
+#[cfg(any(test, target_os = "android"))]
+fn android_workgroups(limits: &mut Limits) {
+    limits.max_compute_workgroup_size_x = 8;
+    limits.max_compute_workgroup_size_y = 16;
+    limits.max_compute_workgroup_size_z = 1;
+    limits.max_compute_invocations_per_workgroup = 128;
+}
+
+/// Metal ne renseigne ni le fabricant ni le modèle PCI dans wgpu 26.
+#[cfg(any(test, target_os = "macos"))]
+fn intel_gpu(info: &AdapterInfo) -> bool {
+    info.device_type == DeviceType::IntegratedGpu && info.name.starts_with("Intel")
+}
+
+/// Évite la Radeon Pro 560 dès le préchauffage, avant la création des pipelines.
+#[cfg(any(test, all(target_os = "macos", target_arch = "x86_64")))]
+fn prefer_intel(renderer: Renderer, devices: &[AdapterInfo]) -> bool {
+    renderer == Renderer::Integrated
+        || devices.iter().any(|info| {
+            let name = info.name.strip_prefix("AMD ").unwrap_or(&info.name);
+            name == "Radeon Pro 560" || name.starts_with("Radeon Pro 560 ")
+        })
+}
+
+/// Ne confie pas la première image à la Radeon si l’écran refuse la puce intégrée.
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+fn metal_adapter(
+    instance: &Instance,
+    surface: Option<&Surface<'_>>,
+    renderer: Renderer,
+) -> Result<Option<Adapter>, String> {
+    let adapters = instance.enumerate_adapters(Backends::METAL);
+    let devices: Vec<_> = adapters.iter().map(Adapter::get_info).collect();
+    for info in &devices {
+        log::info!("Metal candidate: {} ({:?}), mode={renderer:?}", info.name, info.device_type);
+    }
+    if !prefer_intel(renderer, &devices) {
+        return Ok(None);
+    }
+    if let Some(index) = devices.iter().position(intel_gpu) {
+        let adapter = &adapters[index];
+        if surface.is_none_or(|s| adapter.is_surface_supported(s)) {
+            log::info!("Metal selected Intel: {}, mode={renderer:?}", devices[index].name);
+            return Ok(Some(adapter.clone()));
+        }
+    } else if renderer != Renderer::Integrated {
+        // Les Mac de bureau dépourvus de seconde puce conservent leur sélection normale.
+        let model = std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "hw.model"])
+            .output();
+        if model.is_ok_and(|m| m.status.success() && !m.stdout.starts_with(b"MacBookPro")) {
+            return Ok(None);
+        }
+    }
+    log::error!("Metal: Intel GPU unavailable for this surface, mode={renderer:?}");
+    Err("Metal: Intel GPU unavailable".into())
+}
+
+/// Renvoie le nom réel du GPU intégré que l’utilisateur peut sélectionner sur ce Mac.
+#[cfg(target_os = "macos")]
+pub(super) fn intel_name() -> Option<String> {
+    if !cfg!(target_arch = "x86_64") {
+        return None;
+    }
+    instance(Backends::METAL)
+        .enumerate_adapters(Backends::METAL)
+        .iter()
+        .map(Adapter::get_info)
+        .find(intel_gpu)
+        .map(|info| info.name)
 }
 
 /// Ne proposer le mode logiciel que si le système fournit un adaptateur compatible.
@@ -93,15 +170,30 @@ struct Text {
     vertices: Buffer,
     cache: std::cell::RefCell<text::Cache>,
 }
-pub struct Gpu {
-    #[cfg(target_os = "android")]
+// Un seul jeu de programmes en attente. Aucun média, atlas, tampon ou fenêtre du projet.
+struct Programs {
     instance: Instance,
-    #[cfg(target_os = "android")]
+    adapter: Adapter,
+    device: Device,
+    queue: Queue,
+    lost: Arc<std::sync::atomic::AtomicBool>,
+    format: TextureFormat,
+    pipeline: RenderPipeline,
+    text: (RenderPipeline, RenderPipeline),
+    media: Option<(RenderPipeline, BindGroupLayout)>,
+    overlay: Option<(RenderPipeline, BindGroupLayout)>,
+}
+
+type Idle = Option<(std::time::Instant, Renderer, Programs)>;
+static IDLE: std::sync::Mutex<Idle> = std::sync::Mutex::new(None);
+
+pub struct Gpu {
+    instance: Instance,
     adapter: Adapter,
     #[cfg(target_os = "linux")]
     pub frame: Vec<u8>,
     pub software: bool,
-    lost: Arc<std::sync::atomic::AtomicBool>,
+    pub(super) lost: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(target_os = "linux")]
     pub readback: Option<(Texture, Buffer)>,
     pub device: Device,
@@ -130,27 +222,121 @@ pub struct Gpu {
 }
 
 impl Gpu {
+    /// Le mode de compatibilité concerne uniquement l'aperçu, jamais l'encodeur.
+    #[cfg(target_os = "android")]
+    pub(super) fn compatible_preview(renderer: Renderer) -> bool {
+        renderer != Renderer::Cpu && matches!(super::android_preview_mode(None, None), Ok(1 | 2))
+    }
+
     /// Les tests de composition sans préférence utilisent la sélection automatique.
     #[cfg(test)]
     pub fn new(window: Option<super::Window>, view: &View) -> Result<Self, String> {
         Self::with_renderer(window, view, Renderer::Auto)
     }
 
-    /// Choisit un adaptateur capable de présenter sur la vraie surface, ou de rendre hors écran.
+    /// Expire le périphérique inutilisé, y compris après une ouverture annulée.
+    fn keep(slot: &mut Idle, renderer: Renderer, programs: Programs) {
+        let since = std::time::Instant::now();
+        *slot = Some((since, renderer, programs));
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(45)).await;
+            let expired = IDLE.lock().unwrap().take_if(|p| p.0 == since);
+            drop(expired);
+        });
+    }
+
+    /// Compile sans fenêtre pendant la lecture du projet. Une erreur laisse la voie normale disponible.
+    pub(super) fn warm(renderer: Renderer) {
+        #[cfg(target_os = "android")]
+        if Self::compatible_preview(renderer) {
+            // EGL choisit sa configuration à partir de la fenêtre Android réelle.
+            return;
+        }
+        let mut idle = IDLE.lock().unwrap();
+        if idle.as_ref().is_some_and(|p| p.1 == renderer) {
+            return;
+        }
+        if let Ok((programs, _, _)) = super::catch_render(|| {
+            diagnostics::begin(renderer);
+            Self::compile(None, [1, 1], renderer, true)
+        }) {
+            Self::keep(&mut idle, renderer, programs);
+        }
+    }
+
+    /// Ne réutilise que les programmes d'un lecteur arrêté sans erreur.
+    pub(super) fn recycle(self, renderer: Renderer) {
+        if self.check_device().is_err() {
+            return;
+        }
+        let programs = Programs {
+            instance: self.instance,
+            adapter: self.adapter,
+            device: self.device,
+            queue: self.queue,
+            lost: self.lost,
+            format: self.format,
+            pipeline: self.pipeline,
+            text: (self.text.pipeline, self.text.back.0),
+            media: self.media_pipeline,
+            overlay: self.overlay_pipeline,
+        };
+        Self::keep(&mut IDLE.lock().unwrap(), renderer, programs);
+    }
+
+    /// Chaque fenêtre garde sa surface et ses ressources de dessin propres.
     pub(super) fn with_renderer(
         window: Option<super::Window>,
         view: &View,
         renderer: Renderer,
     ) -> Result<Self, String> {
         diagnostics::begin(renderer);
+        if let Some(_window) = window.as_ref() {
+            let cached = IDLE.lock().unwrap().take();
+            #[cfg(target_os = "android")]
+            let cached = cached.filter(|(_, _, programs)| {
+                (programs.adapter.get_info().backend == Backend::Gl)
+                    == Self::compatible_preview(renderer)
+            });
+            if let Some((_, mode, programs)) = cached {
+                if mode == renderer && !programs.lost.load(std::sync::atomic::Ordering::Acquire) {
+                    diagnostics::selected(&programs.device, &programs.adapter.get_info());
+                    let gpu = Self::assemble(programs, Target::default(), None, true);
+                    #[cfg(not(target_os = "linux"))]
+                    if gpu.reattach(_window.clone(), view.size).is_ok() {
+                        return Ok(gpu);
+                    }
+                    #[cfg(target_os = "linux")]
+                    return Ok(gpu);
+                }
+            }
+        }
+        let preview = window.is_some();
+        let (programs, target, blur) = Self::compile(window, view.size, renderer, preview)?;
+        Ok(Self::assemble(programs, target, blur, preview))
+    }
+
+    /// Choisit un adaptateur compatible et compile les passes communes une seule fois.
+    fn compile(
+        window: Option<super::Window>,
+        size: [u32; 2],
+        renderer: Renderer,
+        preview: bool,
+    ) -> Result<(Programs, Target, Option<RenderPipeline>), String> {
         let mut errors = Vec::new();
         let hardware = [
             #[cfg(windows)]
             Backends::DX12,
             #[cfg(target_os = "macos")]
             Backends::METAL,
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "macos", target_os = "android")))]
             Backends::VULKAN,
+            #[cfg(target_os = "android")]
+            if renderer == Renderer::Gles || (preview && Self::compatible_preview(renderer)) {
+                Backends::GL
+            } else {
+                Backends::VULKAN
+            },
         ];
         let candidates = hardware
             .into_iter()
@@ -175,7 +361,13 @@ impl Gpu {
                     continue;
                 }
             };
-            let adapter =
+            #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+            let preferred = metal_adapter(&instance, surface.as_ref(), renderer)?;
+            #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+            let preferred: Option<Adapter> = None;
+            let adapter = if let Some(adapter) = preferred {
+                adapter
+            } else {
                 match pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
                     power_preference: PowerPreference::HighPerformance,
                     compatible_surface: surface.as_ref(),
@@ -186,13 +378,25 @@ impl Gpu {
                         errors.push(e.to_string());
                         continue;
                     }
-                };
+                }
+            };
             let info = adapter.get_info();
             if (info.device_type == DeviceType::Cpu) != force_fallback_adapter {
                 errors.push(format!("Incompatible adapter: {:?}", info.device_type));
                 continue;
             }
             let mut required_limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
+            #[cfg(target_os = "android")]
+            android_workgroups(&mut required_limits);
+            #[cfg(target_os = "android")]
+            if info.backend == Backend::Gl {
+                // L'aperçu n'utilise pas les tampons de stockage de l'export YUV.
+                // Le shader de texte transmet 49 composantes, au-delà du profil WebGL2.
+                required_limits.max_storage_textures_per_shader_stage = 0;
+                required_limits.max_storage_buffers_per_shader_stage = 0;
+                required_limits.max_inter_stage_shader_components = 49;
+                required_limits = required_limits.using_alignment(adapter.limits());
+            }
             if force_fallback_adapter {
                 // WARP récent annonce un niveau de liaison que wgpu 26 traite comme minimal.
                 // Aucune texture de stockage, un seul tampon pour la conversion YUV.
@@ -223,19 +427,24 @@ impl Gpu {
             let name = format!("{} · {:?}", info.name, info.backend);
             #[cfg(desktop)]
             eprintln!("wgpu: {name}, type={:?}", info.device_type);
-            if window.is_some() && info.device_type == DeviceType::Cpu {
+            if preview && info.device_type == DeviceType::Cpu {
                 log::warn!(target: "native_preview", "Software rendering: {name}");
             }
             log::info!(
                 "GPU {name}, type={:?}, driver={}, output={:?}, preview={}",
                 info.device_type,
                 info.driver_info,
-                view.size,
-                window.is_some()
+                size,
+                preview
             );
-            let mut format = TextureFormat::Rgba8Unorm;
+            // Sans surface, anticiper le format courant et le vérifier au rattachement.
+            let mut format = if preview && cfg!(any(windows, target_os = "macos")) {
+                TextureFormat::Bgra8Unorm
+            } else {
+                TextureFormat::Rgba8Unorm
+            };
             let target = if let Some(s) = surface {
-                let Some(mut config) = s.get_default_config(&adapter, view.size[0], view.size[1])
+                let Some(mut config) = s.get_default_config(&adapter, size[0], size[1])
                 else {
                     errors.push("Surface".to_string());
                     continue;
@@ -247,6 +456,10 @@ impl Gpu {
                     .find(|f| !f.is_srgb())
                     .unwrap_or(config.format);
                 config.format = format;
+                #[cfg(target_os = "android")]
+                {
+                    config.desired_maximum_frame_latency = 1;
+                }
                 log::info!(
                     "surface {format:?}, mode={:?}, alpha={:?}",
                     config.present_mode,
@@ -280,71 +493,96 @@ impl Gpu {
                 cache: None,
             };
             let pipeline = device.create_render_pipeline(&scene);
-            let blur = (cfg!(target_os = "android") && window.is_none()).then(|| {
+            let blur = (cfg!(target_os = "android") && !preview).then(|| {
                 scene.fragment.as_mut().unwrap().entry_point = Some("blur_single");
                 device.create_render_pipeline(&scene)
             });
-            let params = device.create_buffer(&BufferDescriptor {
-                label: None,
-                size: 48 + 25 * 16 + std::mem::size_of::<text::Uniforms>() as u64,
-                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let text = Self::text(&device, format);
-            let picture = Self::render_texture(&device, [1, 1]);
-            let filter = device.create_sampler(&SamplerDescriptor {
-                mag_filter: FilterMode::Linear,
-                min_filter: FilterMode::Linear,
-                mipmap_filter: FilterMode::Linear,
-                ..Default::default()
-            });
-            let media_params = Self::media_params(&device, 256);
-            let (group, blur_group) = Self::bindings(
-                &device,
-                &pipeline,
-                blur.as_ref(),
-                &params,
-                &picture,
-                &filter,
-            );
-            let atlas = Arc::new(text::Atlas::default());
-            return Ok(Self {
-                #[cfg(target_os = "linux")]
-                frame: Vec::new(),
-                software: info.device_type == DeviceType::Cpu,
-                lost,
-                #[cfg(target_os = "linux")]
-                readback: None,
-                atlas,
-                text,
+            let programs = Programs {
+                instance,
+                adapter,
+                text: Self::text_pipelines(&device, format),
                 device,
                 queue,
-                target: std::sync::Arc::new(std::sync::Mutex::new(target)),
-                pipeline,
-                blur,
-                blur_group,
-                params,
-                picture,
-                #[cfg(target_os = "android")]
-                instance,
-                #[cfg(target_os = "android")]
-                adapter,
+                lost,
                 format,
-                effects: Default::default(),
-                filter,
-                media_pipeline: None,
-                overlay_pipeline: None,
-                media_params,
-                group,
-                srgb: format.is_srgb(),
-                alpha: false,
-                preview: window.is_some(),
-                preview_scale: 1.,
-                backdrop: 0.,
-                name,
-            });
+                pipeline,
+                media: None,
+                overlay: None,
+            };
+            return Ok((programs, Arc::new(std::sync::Mutex::new(target)), blur));
         }
         Err(format!("Renderer {renderer:?}: {}", errors.join(" / ")))
+    }
+
+    /// Crée les tampons et textures indépendants des programmes réutilisables.
+    fn assemble(
+        programs: Programs,
+        target: Target,
+        blur: Option<RenderPipeline>,
+        preview: bool,
+    ) -> Self {
+        let Programs {
+            instance, adapter, device, queue, lost, format, pipeline, text, media, overlay,
+        } = programs;
+        let info = adapter.get_info();
+        let name = format!("{} · {:?}", info.name, info.backend);
+        let params = device.create_buffer(&BufferDescriptor {
+            label: None,
+            size: 48 + 25 * 16 + std::mem::size_of::<text::Uniforms>() as u64,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let text = Self::text(&device, text);
+        let picture = Self::render_texture(&device, [1, 1]);
+        let filter = device.create_sampler(&SamplerDescriptor {
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            mipmap_filter: FilterMode::Linear,
+            ..Default::default()
+        });
+        let media_params = Self::media_params(&device, 256);
+        let (group, blur_group) = Self::bindings(
+            &device,
+            &pipeline,
+            blur.as_ref(),
+            &params,
+            &picture,
+            &filter,
+        );
+        let atlas = Arc::new(text::Atlas::default());
+        Self {
+            #[cfg(target_os = "linux")]
+            frame: Vec::new(),
+            software: info.device_type == DeviceType::Cpu,
+            lost,
+            #[cfg(target_os = "linux")]
+            readback: None,
+            atlas,
+            text,
+            device,
+            queue,
+            target,
+            pipeline,
+            blur,
+            blur_group,
+            params,
+            picture,
+            instance,
+            adapter,
+            format,
+            effects: Default::default(),
+            filter,
+            media_pipeline: media,
+            overlay_pipeline: overlay,
+            media_params,
+            group,
+            srgb: format.is_srgb(),
+            alpha: false,
+            preview,
+            preview_scale: 1.,
+            backdrop: 0.,
+            name,
+        }
     }
 
     /// Une perte asynchrone peut précéder la présentation ou la lecture d’une trame.
@@ -355,8 +593,8 @@ impl Gpu {
         Ok(())
     }
 
-    /// Un seul atlas par périphérique et un tampon réutilisé pour tous les rectangles visibles.
-    fn text(d: &Device, format: TextureFormat) -> Text {
+    /// Partage les programmes de texte lorsque les formats coïncident.
+    fn text_pipelines(d: &Device, format: TextureFormat) -> (RenderPipeline, RenderPipeline) {
         let shader = d.create_shader_module(include_wgsl!("shaders/text.wgsl"));
         let text_pipeline = |format| {
             d.create_render_pipeline(&RenderPipelineDescriptor{
@@ -370,6 +608,17 @@ impl Gpu {
             depth_stencil:None,multisample:Default::default(),multiview:None,cache:None
         })
         };
+        let pipeline = text_pipeline(format);
+        let back = if format == TextureFormat::Rgba8Unorm {
+            pipeline.clone()
+        } else {
+            text_pipeline(TextureFormat::Rgba8Unorm)
+        };
+        (pipeline, back)
+    }
+
+    /// Un atlas par lecteur et un tampon réutilisé pour tous les rectangles visibles.
+    fn text(d: &Device, (pipeline, back): (RenderPipeline, RenderPipeline)) -> Text {
         let mask = d.create_texture(&TextureDescriptor {
             label: Some("Caption glyphs"),
             size: Extent3d {
@@ -395,8 +644,7 @@ impl Gpu {
             usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bindings = |format| {
-            let pipeline = text_pipeline(format);
+        let bindings = |pipeline: RenderPipeline| {
             let view = d.create_buffer(&BufferDescriptor {
                 label: None,
                 size: 48,
@@ -425,9 +673,9 @@ impl Gpu {
             });
             (pipeline, view, group)
         };
-        let (pipeline, view, group) = bindings(format);
+        let (pipeline, view, group) = bindings(pipeline);
         Text {
-            back: bindings(TextureFormat::Rgba8Unorm),
+            back: bindings(back),
             pipeline,
             group,
             mask,
@@ -680,16 +928,15 @@ impl Gpu {
         let mut groups = Vec::with_capacity(count);
         let mut params = vec![0; total];
         for (i, layer) in layers.picture.iter().take(count).enumerate() {
-            let a = layers.texture_view(layer.main.id);
+            let (a, main) = layers.texture_view(layer.main.id);
             let next_clip = layer.incoming.as_ref().unwrap_or(&layer.main);
-            let b = layers.texture_view(next_clip.id);
-            let (main, next) = (a.texture(), b.texture());
+            let (b, next) = layers.texture_view(next_clip.id);
             let mut values = [[0.; 4]; 21];
             values[0] = [view.rect[2], view.rect[3], layer.weight, layer.effect];
             values[1] = layer.settings;
             values[2] = layer.color;
-            for (base, clip, texture) in [(3, &layer.main, main), (11, next_clip, next)] {
-                let (w, h) = (texture.width() as f32, texture.height() as f32);
+            for (base, clip, size) in [(3, &layer.main, main), (11, next_clip, next)] {
+                let [w, h] = size.map(|v| v as f32);
                 values[base..base + 8].copy_from_slice(&clip.values);
                 values[base + 3][0] = w / h;
                 if clip.natural_size {
@@ -778,7 +1025,7 @@ impl Gpu {
     }
 
     /// Rattache le nouveau holder aux pipelines et textures du lecteur existant.
-    #[cfg(target_os = "android")]
+    #[cfg(not(target_os = "linux"))]
     pub(super) fn reattach(&self, window: super::Window, [w, h]: [u32; 2]) -> Result<(), String> {
         self.check_device()?;
         let surface = super::surface(&self.instance, &window)?;
@@ -793,18 +1040,31 @@ impl Gpu {
             return Err("GPU_SURFACE_ERROR".into());
         }
         config.format = self.format;
+        #[cfg(target_os = "android")]
+        {
+            config.desired_maximum_frame_latency = 1;
+        }
         surface.configure(&self.device, &config);
         *self.target.lock().unwrap() = Some((surface, config));
         Ok(())
     }
 
     /// Adapte la swapchain sans recréer les textures des vidéos.
-    pub fn resize(&mut self, [width, height]: [u32; 2]) {
+    pub fn resize(&mut self, [width, height]: [u32; 2]) -> Result<(), String> {
         if let Some((s, c)) = self.target.lock().unwrap().as_mut() {
+            #[cfg(target_os = "android")]
+            {
+                if width == 0 || height == 0 || (width == c.width && height == c.height) {
+                    return Ok(());
+                }
+                self.check_device()?;
+                self.device.poll(PollType::Wait).map_err(super::err)?;
+            }
             c.width = width;
             c.height = height;
             s.configure(&self.device, c);
         }
+        Ok(())
     }
 
     /// Enregistre exactement la même passe WGSL pour la fenêtre et pour le MP4.
@@ -1115,6 +1375,7 @@ impl Gpu {
         view: &View,
         layers: &media::Layers,
         time_ms: f64,
+        #[cfg(target_os = "macos")] trace: bool,
     ) -> Result<Option<text::FrameGeometry>, String> {
         let target = self.target.clone();
         self.check_device()?;
@@ -1124,9 +1385,23 @@ impl Gpu {
             return Ok(None);
         }
         let surface = target.as_ref().ok_or("surfaceDestroyed")?;
-        let frame = match surface.0.get_current_texture() {
+        #[cfg(target_os = "macos")]
+        if trace {
+            log::info!("Metal first frame: acquire {}x{} at {time_ms:.0}ms, effects={}",
+                surface.1.width, surface.1.height, layers.screen.len());
+        }
+        let frame = surface.0.get_current_texture();
+        #[cfg(target_os = "macos")]
+        if trace {
+            if let Err(e) = &frame {
+                log::warn!("Metal first frame: acquisition failed: {e:?}");
+            }
+        }
+        let frame = match frame {
             Ok(frame) => frame,
             Err(SurfaceError::Lost | SurfaceError::Outdated) => {
+                #[cfg(target_os = "android")]
+                self.device.poll(PollType::Wait).map_err(super::err)?;
                 surface.0.configure(&self.device, &surface.1);
                 return Ok(None);
             }
@@ -1134,6 +1409,10 @@ impl Gpu {
             Err(SurfaceError::Other) => return Err("GPU_SURFACE_ERROR".into()),
             Err(e) => return Err(e.to_string()),
         };
+        #[cfg(target_os = "macos")]
+        if trace {
+            log::info!("Metal first frame: encode");
+        }
         let mut geometry = text::FrameGeometry::default();
         let encoder = self.encode(
             &frame.texture.create_view(&Default::default()),
@@ -1143,10 +1422,65 @@ impl Gpu {
             0.,
             Some(&mut geometry),
         )?;
-        self.queue.submit([encoder.finish()]);
+        let commands = encoder.finish();
+        #[cfg(target_os = "macos")]
+        if trace {
+            log::info!("Metal first frame: submit");
+        }
+        self.queue.submit([commands]);
+        #[cfg(target_os = "macos")]
+        if trace {
+            log::info!("Metal first frame: present");
+        }
         frame.present();
+        #[cfg(target_os = "android")]
+        self.device.poll(PollType::Poll).map_err(super::err)?;
         Ok(Some(geometry))
     }
+}
+
+/// Accepte les GPU limités à 128 sans empêcher la conversion YUV des exports.
+#[cfg(test)]
+#[test]
+fn android_workgroup_limits() {
+    let adapter = Limits {
+        max_compute_workgroup_size_x: 128,
+        max_compute_workgroup_size_y: 128,
+        max_compute_invocations_per_workgroup: 128,
+        ..Limits::downlevel_defaults()
+    };
+    let mut required = Limits::downlevel_defaults();
+    assert!(!required.check_limits(&adapter));
+    android_workgroups(&mut required);
+    assert!(required.check_limits(&adapter));
+    assert!(required.max_compute_workgroup_size_x >= 8);
+    assert!(required.max_compute_workgroup_size_y >= 16);
+    assert!(required.max_compute_invocations_per_workgroup >= 128);
+}
+
+/// Reproduit les noms Metal sans identifiants PCI, y compris les modèles voisins.
+#[cfg(test)]
+#[test]
+fn metal_intel_selection() {
+    let mut device = AdapterInfo {
+        name: "Intel(R) HD Graphics 630".into(),
+        vendor: 0,
+        device: 0,
+        device_type: DeviceType::IntegratedGpu,
+        driver: String::new(),
+        driver_info: String::new(),
+        backend: Backend::Metal,
+    };
+    assert!(intel_gpu(&device));
+    let intel = device.clone();
+    device.device_type = DeviceType::DiscreteGpu;
+    device.name = "AMD Radeon Pro 560".into();
+    assert!(!intel_gpu(&device));
+    assert!(prefer_intel(Renderer::Auto, &[device.clone(), intel.clone()]));
+    assert!(prefer_intel(Renderer::Gpu, &[intel.clone(), device.clone()]));
+    device.name = "Radeon Pro 560X".into();
+    assert!(!prefer_intel(Renderer::Auto, &[device.clone(), intel.clone()]));
+    assert!(prefer_intel(Renderer::Integrated, &[device, intel]));
 }
 
 /// N’engage pas une seconde composition pour une erreur de texte, de fichier ou d’encodage.
@@ -1249,6 +1583,70 @@ fn preview_geometry_matches_export() {
         ["overlay-svg", "arabic", "en", "custom:5", "verse-number"]
     );
     assert_eq!(frames[0][2]["collisionY"], 120.);
+    // Sans anticollision, traverser le bord de la traduction ne doit pas bloquer le mot 3D.
+    let mut drag = input.clone();
+    drag["rows"].as_array_mut().unwrap().truncate(3);
+    drag["rows"][0]["styles"]["anti-collision"] = json!(false);
+    drag["rows"][1]["styles"]["animation-13"] =
+        json!(r#"{"variant":0,"camera":{"rhythm":2,"drift":0}}"#);
+    drag["rows"][2]["styles"]["vertical-position"] = json!(150);
+    let mut previous: Option<f64> = None;
+    for y in [70, 80, 90, 100, 110] {
+        drag["rows"][1]["styles"]["vertical-position"] = json!(y);
+        let atlas = text::Atlas::default()
+            .prepare(vec![serde_json::from_value(drag.clone()).unwrap()])
+            .unwrap();
+        let visible = preview
+            .frame(&atlas, 210., 0., Some(&mut geometry), upload())
+            .unwrap();
+        assert_eq!(
+            visible,
+            export.frame(&atlas, 210., 0., None, upload()).unwrap()
+        );
+        let layers = serde_json::to_value(&geometry).unwrap();
+        let center = layers["layers"][0]["transform"][5].as_f64().unwrap();
+        if let Some(last) = previous {
+            assert!((center - last - 10.).abs() < 0.01, "{last} -> {center}");
+        }
+        previous = Some(center);
+    }
+    // Le cadrage 3D reste solidaire du pointeur, même au franchissement de la traduction.
+    drag["rows"][0]["styles"]["anti-collision"] = json!(true);
+    drag["rows"][1]["styles"]["vertical-position"] = json!(20);
+    let initial = text::Atlas::default()
+        .prepare(vec![serde_json::from_value(drag.clone()).unwrap()])
+        .unwrap();
+    preview
+        .frame(&initial, 210., 0., Some(&mut geometry), upload())
+        .unwrap();
+    let start = serde_json::to_value(&geometry).unwrap();
+    let top = start["layers"][0]["transform"][5].as_f64().unwrap();
+    drag["rows"][0]["styles"]["preview-drag"] = json!({"target":"arabic","originY":20});
+    for y in [21, 60, 90, 110] {
+        drag["rows"][1]["styles"]["vertical-position"] = json!(y);
+        let atlas = text::Atlas::default()
+            .prepare(vec![serde_json::from_value(drag.clone()).unwrap()])
+            .unwrap();
+        preview
+            .frame(&atlas, 210., 0., Some(&mut geometry), upload())
+            .unwrap();
+        let data = serde_json::to_value(&geometry).unwrap();
+        let moved = data["layers"][0]["transform"][5].as_f64().unwrap() - top;
+        assert!((moved - f64::from(y - 20)).abs() < 0.01, "{y}: {moved}");
+        assert_eq!(data["layers"][1]["transform"], start["layers"][1]["transform"]);
+        if y >= 60 {
+            assert_eq!(data["collisions"], json!(["arabic", "en"]));
+        }
+    }
+    drag["rows"][0]["styles"]["preview-drag"] = json!(null);
+    let released = text::Atlas::default()
+        .prepare(vec![serde_json::from_value(drag).unwrap()])
+        .unwrap();
+    let visible = preview
+        .frame(&released, 210., 0., Some(&mut geometry), upload())
+        .unwrap();
+    assert_eq!(visible, export.frame(&released, 210., 0., None, upload()).unwrap());
+    assert_eq!(serde_json::to_value(&geometry).unwrap()["layers"][1]["collisionY"], 80.);
     assert_eq!(frames[0][2]["transform"][5], 660.);
     assert_eq!(frames[0][2]["background"], json!([-304., -50., 608., 100.]));
     assert_eq!(frames[0][3]["fittedFontSize"], 40.);
@@ -1331,6 +1729,44 @@ fn preview_geometry_matches_export() {
         let size = layer["fittedFontSize"].as_f64().unwrap();
         assert_eq!(size < 60., shrink);
         assert!((layer["frame"][3].as_f64().unwrap() - size * 1.2 * lines).abs() < 0.01);
+    }
+
+    // Un même dernier mot et son médaillon gardent leur cadrage même après un long verset.
+    for fit in [false, true] {
+        let mut reference = None;
+        for count in [1, 3, 9] {
+            let mut runs = (0..count)
+                .map(|i| json!({"font":"Hafs","text":" الْحَمْدُ","words":[i]}))
+                .collect::<Vec<_>>();
+            runs.push(json!({"font":"Hafs","text":" ٦","words":[count-1],"verse":true}));
+            let times = (0..count)
+                .map(|i| [i * 1000, (i + 1) * 1000])
+                .collect::<Vec<_>>();
+            let offset = if count == 1 { 0 } else { -420 };
+            let scene = json!({
+                "start":0,"end":count*1000,"size":[1080,608],"output":[1280,720],
+                "rows":[{"id":"global"},{"id":"arabic","subtitle":true,"ranges":[[0,count*1000]],
+                    "styles":{"font-size":200,"line-height":1.6,"max-height":311,"fit-text-to-box":fit,
+                              "verse-number-keep-with-word":true,"horizontal-position":offset,"text-color":"#ffffff",
+                              "animation-13":r#"{"variant":2,"camera":{"rhythm":2,"drift":0}}"#},
+                    "times":times,"runs":runs}]
+            });
+            let atlas = text::Atlas::default()
+                .prepare(vec![serde_json::from_value(scene).unwrap()])
+                .unwrap();
+            let t = (count * 1000 - 500) as f64;
+            let frame = preview
+                .frame(&atlas, t, 0., Some(&mut geometry), upload())
+                .unwrap();
+            assert_eq!(frame, export.frame(&atlas, t, 0., None, upload()).unwrap());
+            let layer = &serde_json::to_value(&geometry).unwrap()["layers"][0];
+            let height = layer["ink"][3].as_f64().unwrap();
+            let expected = *reference.get_or_insert(height);
+            assert!(
+                (height - expected).abs() < 0.1,
+                "{fit} {count}: {height} vs {expected}"
+            );
+        }
     }
 
     // Une transformation autour du coin supérieur gauche conserve la césure et déplace la collision.

@@ -179,7 +179,10 @@
 	const framing = createTimelineView(
 		() => ({
 			project,
-			range: exportRange,
+			/** @returns {ExportFrame | undefined} Plage lue à la demande sans invalider la géométrie à chaque geste. */
+			get range() {
+				return exportRange;
+			},
 			tracks: timelineTracksDiv,
 			width: tracksViewportWidth,
 			header: headerWidth,
@@ -1162,6 +1165,8 @@
 				{canCenter}
 				{selectionRange}
 				{openLibrary}
+				{openMedia}
+				{mediaOpen}
 				zoomControls={display.touchControls ? undefined : zoomControls}
 				bind:showWords
 				bind:showVerses

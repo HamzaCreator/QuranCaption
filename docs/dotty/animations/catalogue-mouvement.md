@@ -58,7 +58,7 @@ or a direct cut for brief passages.
 | Éclat par mot      | Shimmer        |
 | Balancier          | Pendulum       |
 | Pulsation double   | Heartbeat      |
-| Aller-retour       | Drift          |
+| Dérive             | Drift          |
 | Valse des mots     | Word Swing     |
 | Marée              | Tide           |
 

@@ -21,8 +21,15 @@ editing the wording.
 
 Open **Tools → Fetch**, choose the edition, and select **Fetch translations from other projects**.
 To look for an exact match online, open the edition’s details and select **Fetch translations from
-the community**. If the edition or the Arabic splits differ, return to manual selection or trim the
-verse with AI.
+the community**. Matches are checked per Arabic word range and edition. A partial match leaves the
+other subtitles available for editing. When you trim an incomplete verse with AI, the model
+reconsiders community matches together with the missing passages. Your reviewed selections stay
+protected unless you include them.
+
+In **Export → Video**, turn off **Share my translation splits** to disable contributions for this
+installation. When enabled, a successful video export shares the public edition text, Arabic
+excerpts, selected word ranges, timings and an installation identifier. Free text, private editions,
+unchanged AI and community results, and media are excluded.
 
 ### Trim translations with Community AI, an API key, or a copied prompt
 
@@ -34,7 +41,8 @@ reviewed** unchecked to preserve your verified work.
 1. For **Community AI**, read the data notice and select **Accept and continue** if prompted. Check
    the available allowance and choose **Send**. Read the proposed portions in order, then choose
    **Apply**. If a limit interrupts the run, check which completed batches are available before
-   applying.
+   applying. If a verse fails validation, you can still apply the other valid verses. The skipped
+   verse stays unchanged. If the AI declines a passage, try fewer verses or split it manually.
 2. For **Personal key**, configure your text AI endpoint, model, and API key in Settings. Check
    **Current model**, **Endpoint**, and the batch preview. Choose **Run Advanced AI Trimming**. The
    app applies validated batches as they finish. Check **Recent activity** for rejected or

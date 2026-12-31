@@ -21,6 +21,25 @@ mod text;
 mod time;
 use time::FrameRate;
 
+#[cfg(target_os = "android")]
+/// Partage le mode de compatibilité entre la WebView et le prochain lecteur natif.
+#[tauri::command]
+pub fn android_preview_mode(mode: Option<u8>, notice: Option<bool>) -> Result<i32, String> {
+    let context = ndk_context::android_context();
+    let vm = unsafe { jni::JavaVM::from_raw(context.vm().cast()) }.map_err(err)?;
+    let mut env = vm.attach_current_thread().map_err(err)?;
+    // -1 lit le mode courant, -2 consomme uniquement le message de récupération.
+    let change = if notice == Some(true) { -2 } else { mode.map_or(-1, i32::from) };
+    crate::android::media::call_activity(
+        &mut env,
+        "nativePreviewMode",
+        "(I)I",
+        &[jni::objects::JValue::Int(change)],
+    )?
+    .i()
+    .map_err(err)
+}
+
 /// Convertit les diagnostics des bibliothèques en erreur IPC.
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -268,6 +287,13 @@ pub fn stop(label: &str) {
     }
 }
 
+/// Recherche la puce Intel sans initialiser de moteur de rendu.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn intel_renderer_name() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(gpu::intel_name).await.ok().flatten()
+}
+
 /// Sonde le pilote logiciel hors du thread d’interface à l’ouverture des réglages.
 #[tauri::command]
 pub async fn cpu_renderer_available() -> bool {
@@ -288,6 +314,10 @@ pub async fn native_preview(
     fonts::init(window.app_handle());
     if let Some(view) = &request.view {
         log::info!("preview {label}: {view:?}");
+    }
+    if request.action == "warm" {
+        tauri::async_runtime::spawn_blocking(move || gpu::Gpu::warm(request.renderer));
+        return Ok(Status::default());
     }
     if request.action == "stop" {
         // La libération du périphérique peut attendre le thread graphique Windows.

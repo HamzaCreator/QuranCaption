@@ -1,5 +1,4 @@
 import { getExportStateLabels } from '$lib/services/export/ExportService';
-// Le coordinateur Android possède une instance isolée de ce module par export.
 import { invoke } from '@tauri-apps/api/core';
 import { ExportState } from '$lib/classes/export/Exportation.svelte';
 import LL from '$lib/i18n/i18n-svelte';
@@ -7,8 +6,8 @@ import { get } from 'svelte/store';
 export let cancellationRequested = false;
 let exportForegroundServiceStarted = false;
 let exportBackgroundReady = false;
-let notificationUpdateRunning = false;
-let notificationCancellationCheckRunning = false;
+let notificationUpdateRunning: Promise<void> | undefined;
+let notificationCancellationCheckRunning: Promise<void> | undefined;
 let pendingNotificationUpdate: { progress: number; state: ExportState } | null = null;
 let cancellationPoll: number | undefined;
 let exportId: string;
@@ -22,6 +21,8 @@ let exportId: string;
 export async function start(id: string, fileName: string): Promise<void> {
 	if (exportForegroundServiceStarted) return;
 	exportId = id;
+	cancellationRequested = false;
+	exportBackgroundReady = false;
 	const monitor = get(LL).exporterMonitor as unknown as Record<string, () => string>;
 	try {
 		await invoke('start_android_export_foreground_service', {
@@ -38,7 +39,8 @@ export async function start(id: string, fileName: string): Promise<void> {
 		});
 		exportForegroundServiceStarted = true;
 		cancellationPoll = window.setInterval(() => {
-			void syncAndroidExportNotificationCancellation();
+			if (!notificationCancellationCheckRunning && !cancellationRequested)
+				notificationCancellationCheckRunning = syncAndroidExportNotificationCancellation();
 		}, 750);
 	} catch (error) {
 		console.warn('Unable to start Android export foreground service:', error);
@@ -50,14 +52,6 @@ export async function start(id: string, fileName: string): Promise<void> {
  * @returns {Promise<void>}
  */
 async function syncAndroidExportNotificationCancellation(): Promise<void> {
-	if (
-		!exportForegroundServiceStarted ||
-		cancellationRequested ||
-		notificationCancellationCheckRunning
-	) {
-		return;
-	}
-	notificationCancellationCheckRunning = true;
 	try {
 		const cancelled = await invoke<boolean>('is_android_export_notification_cancelled', {
 			exportId
@@ -66,7 +60,7 @@ async function syncAndroidExportNotificationCancellation(): Promise<void> {
 	} catch (error) {
 		console.warn('Unable to read Android export cancellation:', error);
 	} finally {
-		notificationCancellationCheckRunning = false;
+		notificationCancellationCheckRunning = undefined;
 	}
 }
 
@@ -88,7 +82,8 @@ export function update(progress: number, state: ExportState): void {
 		progress: Math.round(Math.min(100, Math.max(0, progress))),
 		state
 	};
-	if (!notificationUpdateRunning) void flushAndroidExportNotificationUpdates();
+	if (!notificationUpdateRunning)
+		notificationUpdateRunning = flushAndroidExportNotificationUpdates();
 }
 
 /**
@@ -96,26 +91,21 @@ export function update(progress: number, state: ExportState): void {
  * @returns {Promise<void>}
  */
 async function flushAndroidExportNotificationUpdates(): Promise<void> {
-	notificationUpdateRunning = true;
-	try {
-		while (pendingNotificationUpdate && exportForegroundServiceStarted) {
-			const update = pendingNotificationUpdate;
-			pendingNotificationUpdate = null;
+	while (pendingNotificationUpdate) {
+		const update = pendingNotificationUpdate;
+		pendingNotificationUpdate = null;
+		try {
 			const cancelled = await invoke<boolean>('update_android_export_foreground_service', {
 				exportId,
 				progress: update.progress,
 				state: update.state
 			});
 			if (cancelled) await cancelFromNotification();
-		}
-	} catch (error) {
-		console.warn('Unable to update Android export notification:', error);
-	} finally {
-		notificationUpdateRunning = false;
-		if (pendingNotificationUpdate && exportForegroundServiceStarted) {
-			void flushAndroidExportNotificationUpdates();
+		} catch (error) {
+			console.warn('Unable to update Android export notification:', error);
 		}
 	}
+	notificationUpdateRunning = undefined;
 }
 
 /**
@@ -126,8 +116,8 @@ export async function backgroundReady(): Promise<void> {
 	if (!exportForegroundServiceStarted || exportBackgroundReady) return;
 	try {
 		await invoke('mark_android_export_background_ready', { exportId });
+		// MainActivity garde l’écran allumé tant que l’application est visible.
 		exportBackgroundReady = true;
-		await setExportScreenAwake(false);
 	} catch (error) {
 		console.warn('Unable to mark Android export as background-ready:', error);
 	}
@@ -139,24 +129,13 @@ export async function backgroundReady(): Promise<void> {
  */
 export async function stop(): Promise<void> {
 	if (!exportForegroundServiceStarted) return;
-	exportForegroundServiceStarted = false;
 	window.clearInterval(cancellationPoll);
-	pendingNotificationUpdate = null;
+	// Finir les appels de cette notification avant de réutiliser le service pour le fichier suivant.
+	await Promise.all([notificationCancellationCheckRunning, notificationUpdateRunning]);
+	exportForegroundServiceStarted = false;
 	try {
 		await invoke('stop_android_export_foreground_service', { exportId });
 	} catch (error) {
 		console.warn('Unable to stop Android export foreground service:', error);
-	}
-}
-/**
- * Demande à Android de garder l'écran actif pendant le rendu.
- * @param {boolean} enabled État souhaité.
- * @returns {Promise<void>}
- */
-async function setExportScreenAwake(enabled: boolean): Promise<void> {
-	try {
-		await invoke('set_android_export_keep_screen_on', { enabled });
-	} catch (error) {
-		console.warn('Unable to update Android screen flag:', error);
 	}
 }

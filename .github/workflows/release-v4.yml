@@ -153,12 +153,35 @@ jobs:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ !inputs.test && secrets.YOUTUBE_CLIENT_SECRET || '' }}
         run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export CARGO_PROFILE_RELEASE_DEBUG=1
+          fi
           npm run tauri -- build --target "$RUST_TARGET" --bundles "$BUNDLES" --ci
           if [[ "$RUNNER_OS" == Linux ]]; then
             for package in src-tauri/target/"$RUST_TARGET"/release/bundle/deb/*.deb; do
               [[ -f "$package.sig" ]] || npm run tauri -- signer sign --app-version "$RELEASE_VERSION" "$package"
             done
           fi
+      - name: Encrypt matching Windows debug symbols
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          QC_DESKTOP_ARTIFACT_KEY: ${{ secrets.QC_DESKTOP_ARTIFACT_KEY }}
+          RUST_TARGET: ${{ matrix.rust }}
+        run: |
+          node --input-type=module <<'JS'
+          import { transferDesktop } from './scripts/distribution/release-v4.mjs';
+          const dir = 'src-tauri/target/' + process.env.RUST_TARGET + '/release';
+          await transferDesktop(dir, 'qurancaption.pdb', process.env.QC_DESKTOP_ARTIFACT_KEY, process.env.GITHUB_RUN_ID, false);
+          JS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: runner.os == 'Windows'
+        with:
+          name: symbols-windows-${{ inputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: src-tauri/target/${{ matrix.rust }}/release/qurancaption.pdb*.enc
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
       - name: Test packaged FFmpeg and FFprobe on macOS
         if: runner.os == 'macOS'
         env:
@@ -198,7 +221,7 @@ jobs:
     outputs:
       metadata: ${{ steps.android.outputs.metadata }}
     env:
-      CARGO_BUILD_JOBS: '2'
+      CARGO_BUILD_JOBS: '4'
       CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -257,6 +280,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+          cache-bin: false
+          key: release-android
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ${{ runner.temp }}/release-gradle/wrapper/dists
+            ${{ runner.temp }}/release-gradle/caches/modules-2
+            ${{ runner.temp }}/release-gradle/caches/*/generated-gradle-jars
+            ${{ runner.temp }}/release-gradle/caches/*/kotlin-dsl
+            ${{ runner.temp }}/release-gradle/caches/*/transforms
+          key:
+            release-gradle-v2-${{ runner.os }}-${{ hashFiles('src-tauri/gen/android/**/*.gradle*',
+            'src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: release-gradle-v2-${{ runner.os }}-
       - run: node scripts/distribution/release-v4.mjs configure android
       - run: npm ci
       - name: Configure Android signing
@@ -276,7 +316,10 @@ jobs:
         env:
           PUBLIC_POSTHOG_KEY: ${{ !inputs.test && secrets.PUBLIC_POSTHOG_KEY || '' }}
           PUBLIC_POSTHOG_HOST: ${{ !inputs.test && secrets.PUBLIC_POSTHOG_HOST || '' }}
-        run: npm run tauri -- android build --apk --aab --target aarch64 --ci
+        run: |
+          # build.rs surveille .env. Son absence force Cargo à recompiler pour chaque paquet.
+          touch .env
+          npm run tauri -- android build --apk --aab --target aarch64 --ci
       - name: Verify and encrypt Android packages
         id: android
         env:

@@ -6,13 +6,16 @@ import { validQuranAlignment } from '$lib/core/quran';
 import type { Project } from '$lib/classes/project/Project';
 import { projectReading, segmentationReading } from './riwayah';
 import { invalidTimings } from './quality';
+import { detectCoverageGapIndices } from './verse-ref';
+import { projectTask } from '$lib/services/providers/projectTask';
 import { isNonHafsRiwayah } from '../quran/RiwayahProvider';
 import { PredefinedSubtitleClip, SubtitleClip } from '$lib/classes/timeline/clips/Clip.svelte';
-import type { SegmentationSegment, SegmentationWordTimestamp } from './types';
+import type { LocalModel, SegmentationSegment, SegmentationWordTimestamp } from './types';
 import { enrichSegmentationResponseWithWordTimestamps } from './enrichment';
 import {
 	mixDigest,
 	buildSubtitleAlignmentMetadata,
+	closeWordGaps,
 	refreshSegmentationContextFromTrack
 } from './context';
 import {
@@ -42,6 +45,7 @@ export function hasCloudTimingSession(project: Project, clip: WbwTimestampClip):
 }
 
 type TimingRun = {
+	localModel?: LocalModel;
 	localOnly?: boolean;
 	prepareLocal?: () => Promise<boolean>;
 	signal?: AbortSignal;
@@ -121,6 +125,33 @@ export function getLongSubtitleClips(
 			return wordCount >= lowerBound && wordCount <= upperBound;
 		})
 		.sort((left, right) => left.startTime - right.startTime);
+}
+
+/**
+ * Marque les passages qui encadrent des mots ou versets manquants, comme après la segmentation.
+ * @param {Project} project Projet de récitation à vérifier.
+ * @returns {Promise<number | null>} Nombre de passages concernés, ou null si le projet a changé.
+ */
+export async function markCoverageGapsForReview(project: Project): Promise<number | null> {
+	const track = project.content.timeline.getSubtitleTrack();
+	if (track.isLocked()) return null;
+	const valid = projectTask(project);
+	const clips = getProjectSubtitleClips(project).sort((a, b) => a.startTime - b.startTime);
+	const gaps = await detectCoverageGapIndices(
+		clips.map((clip) => ({
+			ref_from: [clip.surah, clip.verse, clip.startWordIndex + 1].join(':'),
+			ref_to: [clip.surah, clip.verse, clip.endWordIndex + 1].join(':')
+		}))
+	);
+	if (!valid() || track.isLocked()) return null;
+	if (!gaps.size) return 0;
+	return getProjectSession(project).history.track('review subtitles', () => {
+		for (const index of gaps) {
+			reopenReview(clips[index]);
+			clips[index].needsCoverageReview = true;
+		}
+		return gaps.size;
+	});
 }
 
 /**
@@ -242,13 +273,17 @@ function getClipTimingBoundsS(clip: WbwTimestampClip): { from: number; to: numbe
 
 /**
  * Recalcule les mots en réutilisant la session distante du montage.
+ * @param {LocalModel} [localModel] Moteur des extraits restants.
  * @param {Project} project Projet de récitation cible.
  * @returns {Promise<{ enriched: number; total: number }>} Nombre de clips enrichis et total ciblé.
  */
 export async function computeMissingWbwTimestamps(
-	project: Project
+	project: Project,
+	localModel?: LocalModel
 ): Promise<{ enriched: number; total: number }> {
-	return computeWbwTimestampsForClips(getSubtitleClipsWithoutWbwTimestamps(project));
+	return computeWbwTimestampsForClips(getSubtitleClipsWithoutWbwTimestamps(project), {
+		localModel
+	});
 }
 
 /**
@@ -330,7 +365,7 @@ export async function computeWbwTimestampsForClips(
 			clip instanceof SubtitleClip && current(clip) && supportsLocalWordTiming(project, clip)
 	);
 	if (opts.allowLocal?.() === false || !local.length) return { enriched: cloud, total };
-	if (!(await localWordTimingReady())) {
+	if (!(await localWordTimingReady(opts.localModel))) {
 		while (history.inTransaction && !signal.aborted) await history.whenIdle(signal);
 		if (!local.some(current) || !(await opts.prepareLocal?.())) return { enriched: cloud, total };
 	}
@@ -386,7 +421,8 @@ export async function computeWbwTimestampsForClips(
 				clip.startTime,
 				clip.endTime,
 				signal,
-				() => current(clip) && supportsLocalWordTiming(project, clip)
+				() => current(clip) && supportsLocalWordTiming(project, clip),
+				opts.localModel
 			);
 			if (
 				!validQuranAlignment(segment.ref_from, segment.ref_to, segment.words) ||
@@ -413,7 +449,8 @@ export async function computeWbwTimestampsForClips(
 				continue;
 			const { segment } = result;
 			const metadata =
-				segment.words && buildSubtitleAlignmentMetadata('local', segment, segment.words);
+				segment.words &&
+				buildSubtitleAlignmentMetadata('local', segment, closeWordGaps(segment.words, 'local'));
 			if (!metadata) {
 				if (clip.wbwTimestampsManuallyEdited) continue;
 				reopenReview(clip);
@@ -550,13 +587,10 @@ async function computeCloudTimings(
 			const clipDurationS = toSeconds(
 				durationBetween(timelineMs(clip.startTime), timelineMs(clip.endTime))
 			);
-			const clampedWords = words.map((word, position, arr) => ({
+			const clampedWords = closeWordGaps(words, 'api').map((word) => ({
 				...word,
-				start: position === 0 ? 0 : Math.max(0, Math.min(clipDurationS, word.start)),
-				end:
-					position === arr.length - 1
-						? clipDurationS
-						: Math.max(0, Math.min(clipDurationS, word.end))
+				start: Math.max(0, Math.min(clipDurationS, word.start)),
+				end: Math.max(0, Math.min(clipDurationS, word.end))
 			}));
 
 			// Préserve l'identité de métadonnée existante (segment/réf/temps d'origine) ;

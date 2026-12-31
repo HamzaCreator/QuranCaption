@@ -18,14 +18,21 @@ pub(super) struct Offscreen {
 
 type Mapped = mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>;
 
-/// Alloue la même cible hors écran pour les vidéos, les PNG et les vignettes.
+/// Les vignettes suivent la compatibilité du lecteur. Les exports choisissent leur propre moteur.
 pub(super) fn create(
     atlas: Arc<text::Atlas>,
     size: [u32; 2],
     alpha: bool,
     video: bool,
 ) -> Result<Offscreen, String> {
-    create_with_renderer(atlas, size, alpha, video, gpu::Renderer::Auto)
+    let renderer = gpu::Renderer::Auto;
+    #[cfg(target_os = "android")]
+    let renderer = if gpu::Gpu::compatible_preview(renderer) {
+        gpu::Renderer::Gles
+    } else {
+        renderer
+    };
+    create_with_renderer(atlas, size, alpha, video, renderer)
 }
 
 /// Respecte le moteur figé à la mise en file, sans réduire la résolution de sortie.
@@ -471,6 +478,49 @@ fn preset_matches_png() {
             .dimensions(),
         (181, 301)
     );
+}
+
+/// Valide chaque effet isolément aux mêmes instants, sur une seule surface par composition.
+#[cfg(all(test, desktop))]
+pub(super) fn check_word_layers(
+    media: &media::ProjectMedia,
+    atlas: Arc<text::Atlas>,
+    controls: &serde_json::Map<String, serde_json::Value>,
+) {
+    let size = atlas.output([640, 360]);
+    let mut surface = create_with_renderer(atlas, size, false, false, gpu::Renderer::Cpu).unwrap();
+    let buffer = surface.gpu.device.create_buffer(&surface.descriptor);
+    let mut reference = Vec::new();
+    for time in [140., 320., 660., 1200., 2050.] {
+        surface
+            .still(media, &buffer, time, |pixels, _, _| {
+                reference.push((time, pixels.to_vec()));
+                Ok(())
+            })
+            .unwrap();
+    }
+    for (name, captions) in controls {
+        let alternate = text::Atlas::default()
+            .prepare(serde_json::from_value(captions.clone()).unwrap())
+            .unwrap();
+        surface.gpu.captions(Arc::new(alternate));
+        let changed = reference.iter().any(|(time, original)| {
+            let mut changed = false;
+            surface
+                .still(media, &buffer, *time, |pixels, _, _| {
+                    changed = pixels
+                        .chunks_exact(4)
+                        .zip(original.chunks_exact(4))
+                        .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 16))
+                        .nth(7)
+                        .is_some();
+                    Ok(())
+                })
+                .unwrap();
+            changed
+        });
+        assert!(changed, "No visible difference without {name}");
+    }
 }
 
 /// L’onde doit défiler sans piste vidéo et retrouver les mêmes pixels après une recherche.

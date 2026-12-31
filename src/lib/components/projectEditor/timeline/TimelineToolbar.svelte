@@ -19,6 +19,8 @@
 	import Icon from '$lib/components/shared/Icon.svelte';
 	import { shortcutTitle } from '$lib/i18n/shortcutKey';
 	import LL, { locale } from '$lib/i18n/i18n-svelte';
+	import { wordTimingLabels } from '$lib/i18n/wordTiming';
+	import { openManualWordByWordEdit } from '$lib/services/translations/WbwHelper';
 	import { globalState } from '$lib/runes/globalState.svelte';
 	import { ProjectEditorTabs, TrackType, isStyleWorkspace } from '$lib/classes/enums';
 	import { canSplit } from '$lib/core/tracks';
@@ -242,6 +244,10 @@
 			}
 			case 'QUICK_MERGE_AT_CURSOR':
 				return !subtitles.locked && !!actions.quickMergeTarget(tracks);
+			case 'MANUAL_WBW_TIMESTAMPS':
+				return (
+					!subtitles.isLocked() && current instanceof SubtitleClip && !timingRequests.has(current)
+				);
 			case 'REFETCH_WBW_TIMESTAMPS':
 				return (
 					!subtitles.isLocked() &&
@@ -338,6 +344,11 @@
 							keys?.SUBTITLES_EDITOR.REFETCH_WBW_TIMESTAMPS.keys
 						),
 						actions.handleRefetchWbwTimestamps
+					] as const,
+					[
+						'MANUAL_WBW_TIMESTAMPS',
+						$wordTimingLabels.setManually(),
+						() => openManualWordByWordEdit()
 					] as const
 				]),
 		[
@@ -472,13 +483,14 @@
 	<div class="flex items-center flex-1 min-w-0 overflow-x-auto">
 		{@render subtitleActions?.()}
 		{#if openInspector}<button
-				class="media inspector-switch"
+				class="inspector-switch"
+				class:media={!androidVideo}
 				aria-label={$labels.inspector()}
 				onclick={openInspector}
 				><span class="material-icons-outlined">tune</span
 				>{#if !mobileVideo}{$labels.inspector()}{/if}</button
 			>{/if}
-		{#if openMedia}<button
+		{#if openMedia && !androidVideo}<button
 				class="media asset-switch"
 				aria-label={$LL.batch.media()}
 				aria-expanded={mediaOpen}
@@ -491,7 +503,7 @@
 			</button>{/if}
 		{#if clipActions}
 			<button class="media clip-actions" aria-haspopup="menu" onclick={showClipMenu}>
-				<Icon name="List" size={16} /><span>{$LL.common.actions()}</span>
+				<span>{$LL.common.actions()}</span><Icon name="ChevronDown" size={15} />
 			</button>
 		{:else if mobileVideo && !isAndroid}
 			<button aria-label={$LL.editor.stockMedia()} onclick={() => openMedia?.(true)}
@@ -758,18 +770,20 @@
 		font-size: 13px;
 		font-weight: 650;
 	}
+	.timeline-toolbar .clip-actions {
+		background: var(--accent-primary);
+		border-color: var(--accent-primary);
+		color: var(--text-on-accent);
+	}
+	.timeline-toolbar:not(.mobileVideo) .clip-actions {
+		margin-inline-start: 8px;
+	}
 	.timeline-toolbar.androidVideo > div:first-child {
 		gap: clamp(4px, 1.5vw, 8px);
 	}
-	.androidVideo:has(.clip-actions) :is(.asset-switch, .inspector-switch) {
+	.androidVideo .inspector-switch {
 		background: var(--bg-accent);
-		border-color: transparent;
-		color: var(--text-primary);
-	}
-	@media (width < 435px) {
-		.androidVideo:has(.clip-actions) .asset-switch span {
-			display: none;
-		}
+		color: var(--text-secondary);
 	}
 	@media (width < 370px) {
 		.androidVideo .clip-actions :global(svg) {
